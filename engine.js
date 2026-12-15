@@ -1,0 +1,1244 @@
+/* =========================================================
+   老师模拟战 · 共享游戏引擎 engine.js
+   - 浏览器与 Node 通用（UMD）
+   - 英雄 / 羁绊 / 商店 / 合成 / 布阵 / 自动战斗模拟
+   ========================================================= */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.TeacherChess = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  // ---------- 基础常量 ----------
+  const TICK_MS = 100;
+  const FRAME_STEP = 2;
+  const MAX_TICKS = 300;          // 单场战斗最多 30 秒
+  const MAX_ROUNDS = 18;
+  const MAX_LEVEL = 8;
+  const START_LEVEL = 2;
+  const START_GOLD = 6;
+  const START_HP = 100;
+  const BENCH_SIZE = 9;
+  const BOARD_ROWS = 4;
+  const BOARD_COLS = 7;
+  const XP_NEEDED = { 2: 4, 3: 6, 4: 8, 5: 10, 6: 12, 7: 14 };
+  // 各等级商店出现 1/2/3 费老师的概率（每项之和为 1）
+  const SHOP_ODDS = {
+    2: { 1: 0.75, 2: 0.18, 3: 0.07 },
+    3: { 1: 0.65, 2: 0.24, 3: 0.11 },
+    4: { 1: 0.55, 2: 0.30, 3: 0.15 },
+    5: { 1: 0.45, 2: 0.35, 3: 0.20 },
+    6: { 1: 0.38, 2: 0.38, 3: 0.24 },
+    7: { 1: 0.30, 2: 0.40, 3: 0.30 },
+    8: { 1: 0.22, 2: 0.43, 3: 0.35 }
+  };
+  const WIN_STREAK_GOLD = 7;
+  const STAR_HP = [1, 1.8, 3.2];
+  const STAR_ATK = [1, 1.5, 2.25];
+  const STAR_ARMOR_ADD = [0, 6, 14];
+  const COLS_ORDER = [3, 2, 4, 1, 5, 0, 6];
+  const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]];
+
+  // ---------- 学科 ----------
+  const SUBJECTS = {
+    '语文': { key: 'chinese', short: '语', icon: '文', color: '#ff8a72' },
+    '数学': { key: 'math', short: '数', icon: '数', color: '#6fa8ff' },
+    '英语': { key: 'english', short: '英', icon: '英', color: '#c49bff' },
+    '物理': { key: 'physics', short: '物', icon: '物', color: '#4fd8c4' },
+    '化学': { key: 'chemistry', short: '化', icon: '化', color: '#b8e04a' },
+    '生物': { key: 'biology', short: '生', icon: '生', color: '#4ade80' }
+  };
+
+  // ---------- 英雄（老师） ----------
+  // 数据均为一星；二星/三星按 STAR_HP / STAR_ATK 成长，技能数值见 skill.scale 数组。
+  const HEROES = {
+    gaoju: {
+      id: 'gaoju', name: '高菊', subject: '语文', classes: [13], headTeacher: 13, cost: 1, avatar: '菊',
+      tagline: '13班班主任',
+      hp: 640, atk: 50, armor: 26, mr: 25, atkInterval: 1.05, range: 2, moveInterval: 0.42, maxMana: 70,
+      skill: {
+        name: '作文批改', kind: 'single', color: SUBJECTS['语文'].color,
+        desc: '对当前目标造成 {dmg} 点魔法伤害，并使其攻击力降低 {pct}%，持续 {dur} 秒。',
+        scale: { dmg: [210, 330, 520], pct: [25, 30, 40], dur: [4, 4, 5] }
+      }
+    },
+    gexiaofeng: {
+      id: 'gexiaofeng', name: '葛晓峰', subject: '语文', classes: [9, 11], cost: 2, leader: true, avatar: '峰',
+      tagline: '语文学科组长 · 9班 · 11班',
+      hp: 600, atk: 46, armor: 22, mr: 25, atkInterval: 0.95, range: 2, moveInterval: 0.42, maxMana: 80,
+      skill: {
+        name: '文言口试', kind: 'multi', color: SUBJECTS['语文'].color,
+        desc: '向随机 {hits} 名敌人各抛出一道文言考题，每道造成 {dmg} 点魔法伤害。',
+        scale: { hits: [3, 3, 4], dmg: [95, 150, 235] }
+      }
+    },
+    yeqing: {
+      id: 'yeqing', name: '叶青', subject: '语文', classes: [2, 10], cost: 1, avatar: '青',
+      tagline: '2班 · 10班',
+      hp: 590, atk: 48, armor: 22, mr: 25, atkInterval: 0.95, range: 2, moveInterval: 0.42, maxMana: 75,
+      skill: {
+        name: '课堂提问', kind: 'single', color: SUBJECTS['语文'].color,
+        desc: '点名当前目标，造成 {dmg} 点魔法伤害并使其走神（沉默，无法释放技能），持续 {dur} 秒。',
+        scale: { dmg: [180, 285, 450], dur: [2.5, 3, 3.5] }
+      }
+    },
+    limeng: {
+      id: 'limeng', name: '李萌', subject: '语文', classes: [12], headTeacher: 12, cost: 1, avatar: '萌',
+      tagline: '12班班主任',
+      hp: 650, atk: 48, armor: 26, mr: 25, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 90,
+      skill: {
+        name: '听写风暴', kind: 'aoe', color: SUBJECTS['语文'].color,
+        desc: '对目标周围 1 格内的敌人造成 {dmg} 点魔法伤害，并使其攻击速度降低 {asDown}%，持续 {dur} 秒。',
+        scale: { dmg: [145, 230, 360], asDown: [25, 30, 35], dur: [4, 4, 5] }
+      }
+    },
+    biandongyan: {
+      id: 'biandongyan', name: '边冬燕', subject: '语文', classes: [6], cost: 1, avatar: '燕',
+      tagline: '6班',
+      hp: 620, atk: 45, armor: 24, mr: 25, atkInterval: 1.05, range: 2, moveInterval: 0.42, maxMana: 75,
+      skill: {
+        name: '阅读理解', kind: 'heal', color: SUBJECTS['语文'].color,
+        desc: '为生命最低的 2 名友方恢复 {heal} 点生命，并附加 {shield} 点护盾，持续 4 秒。',
+        scale: { heal: [110, 175, 280], shield: [70, 110, 170] }
+      }
+    },
+    wangwentao: {
+      id: 'wangwentao', name: '王文涛', subject: '数学', classes: [6, 13], headTeacher: 6, cost: 1, avatar: '涛',
+      tagline: '6班班主任 · 13班',
+      hp: 690, atk: 52, armor: 30, mr: 28, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 85,
+      skill: {
+        name: '函数轰炸', kind: 'aoe', color: SUBJECTS['数学'].color,
+        desc: '以当前目标为中心，对周围 1 格内的敌人造成 {dmg} 点魔法伤害。',
+        scale: { dmg: [185, 295, 465] }
+      }
+    },
+    liuzhipeng: {
+      id: 'liuzhipeng', name: '刘志鹏', subject: '英语', classes: [12, 13], cost: 1, avatar: '鹏',
+      tagline: '12班 · 13班',
+      hp: 590, atk: 52, armor: 22, mr: 25, atkInterval: 0.9, range: 3, moveInterval: 0.42, maxMana: 70,
+      skill: {
+        name: 'humble', kind: 'multi', color: SUBJECTS['英语'].color,
+        desc: '对最近的 {hits} 名敌人各造成 {dmg} 点魔法伤害，并使自己攻击速度提升 {asUp}%，持续 {dur} 秒。',
+        scale: { hits: [3, 3, 4], dmg: [95, 150, 235], asUp: [30, 35, 40], dur: [4, 4, 5] }
+      }
+    },
+    zouwen: {
+      id: 'zouwen', name: '邹闻', subject: '英语', classes: [11], cost: 2, leader: true, avatar: '闻',
+      tagline: '英语学科组长 · 11班',
+      hp: 640, atk: 50, armor: 25, mr: 27, atkInterval: 0.95, range: 3, moveInterval: 0.42, maxMana: 75,
+      skill: {
+        name: '完形填空', kind: 'multi', color: SUBJECTS['英语'].color,
+        desc: '向最近的 {hits} 名敌人各出一道完形填空，造成 {dmg} 点魔法伤害，并削减其 {mana} 点法力值。',
+        scale: { hits: [3, 3, 4], dmg: [160, 260, 410], mana: [15, 20, 25] }
+      }
+    },
+    shaoxinning: {
+      id: 'shaoxinning', name: '邵欣宁', subject: '生物', classes: [12, 10], cost: 1, avatar: '宁',
+      tagline: '12班 · 10班',
+      hp: 590, atk: 49, armor: 23, mr: 26, atkInterval: 0.95, range: 3, moveInterval: 0.42, maxMana: 75,
+      skill: {
+        name: '细胞风暴', kind: 'aoe', color: SUBJECTS['生物'].color,
+        desc: '对目标周围 1 格内的敌人造成 {dmg} 点魔法伤害，并使其沉默 {dur} 秒。',
+        scale: { dmg: [140, 220, 350], dur: [1.2, 1.4, 1.6] }
+      }
+    },
+    huzimo: {
+      id: 'huzimo', name: '胡子墨', subject: '数学', classes: [8], headTeacher: 8, cost: 1, avatar: '墨',
+      tagline: '8班班主任',
+      hp: 660, atk: 50, armor: 27, mr: 27, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 80,
+      skill: {
+        name: '几何证明', kind: 'single', color: SUBJECTS['数学'].color,
+        desc: '对当前目标造成 {dmg} 点魔法伤害，并为自己附加 {shield} 点护盾，持续 4 秒。',
+        scale: { dmg: [190, 300, 470], shield: [90, 140, 220] }
+      }
+    },
+    tanyong: {
+      id: 'tanyong', name: '谭勇', subject: '数学', classes: [10, 12], headTeacher: 10, cost: 1, avatar: '谭',
+      tagline: '10班班主任 · 12班',
+      hp: 650, atk: 51, armor: 26, mr: 27, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 85,
+      skill: {
+        name: '极限运算', kind: 'single', color: SUBJECTS['数学'].color,
+        desc: '锁定生命值最高的敌人，造成 {dmg} 点魔法伤害，并眩晕其 {dur} 秒。',
+        scale: { dmg: [220, 340, 530], dur: [1.2, 1.4, 1.6] }
+      }
+    },
+    chenmengwei: {
+      id: 'chenmengwei', name: '陈孟伟', subject: '数学', classes: [11], cost: 3, vicePrincipal: true, avatar: '孟',
+      tagline: '副校长 · 数学老师 · 11班',
+      hp: 1020, atk: 76, armor: 44, mr: 36, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 85,
+      passive: { name: '副校长', desc: '只要陈孟伟上阵，全体友方技能伤害与法术强度提升 12%。' },
+      skill: {
+        name: '函数风暴', kind: 'aoe', color: SUBJECTS['数学'].color,
+        desc: '在敌人最密集处引爆函数风暴，对周围 2 格内的敌人造成 {dmg} 点魔法伤害，并眩晕 {dur} 秒。',
+        scale: { dmg: [300, 470, 720], dur: [1.4, 1.5, 1.6] }
+      }
+    },
+    panyaping: {
+      id: 'panyaping', name: '潘亚萍', subject: '生物', classes: [11, 13], cost: 2, leader: true, avatar: '萍',
+      tagline: '生物学科组长 · 11班 · 13班',
+      hp: 620, atk: 47, armor: 23, mr: 27, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 75,
+      skill: {
+        name: '同化作用', kind: 'multi', color: SUBJECTS['生物'].color,
+        desc: '对最近的 {hits} 名敌人各造成 {dmg} 点魔法伤害，并为自己恢复相当于实际伤害 {pct}% 的生命。',
+        scale: { hits: [2, 2, 3], dmg: [85, 135, 215], pct: [35, 40, 50] }
+      }
+    },
+    dingjiyang: {
+      id: 'dingjiyang', name: '丁激扬', subject: '化学', classes: [11, 12], cost: 2, leader: true, avatar: '扬',
+      tagline: '化学学科组长 · 11班 · 12班',
+      hp: 630, atk: 48, armor: 25, mr: 28, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 80,
+      skill: {
+        name: '氧化还原', kind: 'aoe', color: SUBJECTS['化学'].color,
+        desc: '对目标周围 1 格内的敌人造成 {dmg} 点魔法伤害，并使其攻击力降低 {pct}%，持续 {dur} 秒。',
+        scale: { dmg: [150, 240, 375], pct: [20, 25, 30], dur: [4, 4, 5] }
+      }
+    },
+    linyong: {
+      id: 'linyong', name: '林勇', subject: '物理', classes: [10, 13], cost: 2, leader: true, avatar: '勇',
+      tagline: '物理学科组长 · 10班 · 13班',
+      hp: 800, atk: 64, armor: 40, mr: 28, atkInterval: 1.05, range: 1, moveInterval: 0.42, maxMana: 80,
+      skill: {
+        name: '力学冲击', kind: 'single', color: SUBJECTS['物理'].color,
+        desc: '对当前目标造成 {pct}% 攻击力的物理伤害，并眩晕其 {dur} 秒。',
+        scale: { pct: [250, 270, 310], dur: [1.5, 1.6, 1.8] }
+      }
+    },
+    zhangmingzhe: {
+      id: 'zhangmingzhe', name: '张明哲', subject: '物理', classes: [11, 12], cost: 1, avatar: '哲',
+      tagline: '11班 · 12班',
+      hp: 610, atk: 50, armor: 24, mr: 28, atkInterval: 0.95, range: 3, moveInterval: 0.42, maxMana: 85,
+      skill: {
+        name: '电磁感应', kind: 'chain', color: SUBJECTS['物理'].color,
+        desc: '释放连锁闪电，依次击中最多 3 名敌人，分别造成 {d1} / {d2} / {d3} 点魔法伤害，并眩晕首个目标 {dur} 秒。',
+        scale: { d1: [140, 225, 350], d2: [105, 170, 265], d3: [75, 120, 185], dur: [1, 1, 1.2] }
+      }
+    },
+    zhangdie: {
+      id: 'zhangdie', name: '张蝶', subject: '化学', classes: [13, 10], director: true, cost: 3, avatar: '蝶',
+      tagline: '年级主任 · 化学老师 · 13班 · 10班',
+      hp: 1020, atk: 78, armor: 45, mr: 35, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 80,
+      passive: { name: '年级主任', desc: '只要张蝶上阵，全体友方攻击力与法术强度提升 12%。' },
+      skill: {
+        name: '化学爆炸', kind: 'aoe', color: SUBJECTS['化学'].color,
+        desc: '在敌人最密集处引爆，对周围 2 格内的敌人造成 {dmg} 点魔法伤害，并眩晕 {dur} 秒。',
+        scale: { dmg: [290, 450, 700], dur: [1.5, 1.6, 1.8] }
+      }
+    }
+  };
+
+  const HERO_ORDER = ['gaoju', 'gexiaofeng', 'yeqing', 'limeng', 'biandongyan', 'wangwentao', 'huzimo', 'tanyong', 'chenmengwei', 'liuzhipeng', 'zouwen', 'shaoxinning', 'panyaping', 'dingjiyang', 'zhangdie', 'linyong', 'zhangmingzhe'];
+  const ZHANGDIE_PASSIVE = { atkPct: 12, apPct: 12 };
+  const CHEN_PASSIVE = { skillPct: 12, apPct: 12 };
+
+  function getHero(heroId) {
+    return HEROES[heroId] || null;
+  }
+
+  // ---------- 羁绊 ----------
+  // team: 对全体友方生效；cls: 只对对应班级的老师生效；同一条羁绊达到更高档位时只取最高档。
+  const TRAITS = [
+    {
+      id: 'subject_chinese', kind: 'subject', subject: '语文', name: '语文', icon: '语', color: SUBJECTS['语文'].color,
+      thresholds: [2, 4],
+      tiers: [
+        { name: '书声琅琅', desc: '友方全体法术强度 +12%', team: { apPct: 12 } },
+        { name: '妙笔生花', desc: '友方全体法术强度 +28%', team: { apPct: 28 } }
+      ]
+    },
+    {
+      id: 'subject_math', kind: 'subject', subject: '数学', name: '数学', icon: '数', color: SUBJECTS['数学'].color,
+      thresholds: [1],
+      tiers: [{ name: '逻辑严谨', desc: '友方全体技能伤害 +10%', team: { skillPct: 10 } }]
+    },
+    {
+      id: 'subject_english', kind: 'subject', subject: '英语', name: '英语', icon: '英', color: SUBJECTS['英语'].color,
+      thresholds: [1],
+      tiers: [{ name: '国际视野', desc: '友方全体攻击速度 +12%', team: { asPct: 12 } }]
+    },
+    {
+      id: 'subject_physics', kind: 'subject', subject: '物理', name: '物理', icon: '物', color: SUBJECTS['物理'].color,
+      thresholds: [2],
+      tiers: [{ name: '力学奇迹', desc: '友方全体攻击力 +18%', team: { atkPct: 18 } }]
+    },
+    {
+      id: 'subject_chemistry', kind: 'subject', subject: '化学', name: '化学', icon: '化', color: SUBJECTS['化学'].color,
+      thresholds: [1],
+      tiers: [{ name: '实验精神', desc: '友方全体法术强度 +10%', team: { apPct: 10 } }]
+    },
+    {
+      id: 'subject_biology', kind: 'subject', subject: '生物', name: '生物', icon: '生', color: SUBJECTS['生物'].color,
+      thresholds: [1],
+      tiers: [{ name: '生命奥秘', desc: '友方全体最大生命 +10%', team: { hpPct: 10 } }]
+    },
+    {
+      id: 'class_13', kind: 'class', cls: 13, name: '13班', icon: '13', color: '#f3c969',
+      thresholds: [2, 4],
+      tiers: [
+        { name: '学霸班', desc: '13班老师 最大生命 +18%，法术强度 +10%', cls: { hpPct: 18, apPct: 10 } },
+        { name: '学霸班·进阶', desc: '13班老师 最大生命 +35%，法术强度 +25%', cls: { hpPct: 35, apPct: 25 } }
+      ]
+    },
+    {
+      id: 'class_12', kind: 'class', cls: 12, name: '12班', icon: '12', color: '#ff9fc6',
+      thresholds: [2, 3],
+      tiers: [
+        { name: '文艺班', desc: '12班老师 法术强度 +20%，攻击速度 +10%', cls: { apPct: 20, asPct: 10 } },
+        { name: '文艺班·进阶', desc: '12班老师 法术强度 +40%，攻击速度 +20%', cls: { apPct: 40, asPct: 20 } }
+      ]
+    },
+    {
+      id: 'class_11', kind: 'class', cls: 11, name: '11班', icon: '11', color: '#7dd3fc',
+      thresholds: [2],
+      tiers: [{ name: '理科班', desc: '11班老师 攻击力 +22%，技能伤害 +15%', cls: { atkPct: 22, skillPct: 15 } }]
+    },
+    {
+      id: 'class_10', kind: 'class', cls: 10, name: '10班', icon: '10', color: '#86efac',
+      thresholds: [2],
+      tiers: [{ name: '实验班', desc: '10班老师 攻击速度 +15%，法术强度 +18%', cls: { asPct: 15, apPct: 18 } }]
+    },
+    {
+      id: 'class_6', kind: 'class', cls: 6, name: '6班', icon: '06', color: '#fda4af',
+      thresholds: [2],
+      tiers: [{ name: '活力班', desc: '6班老师 最大生命 +15%，攻击力 +15%', cls: { hpPct: 15, atkPct: 15 } }]
+    },
+    {
+      id: 'special_viceprincipal', kind: 'special', key: 'viceprincipal', name: '副校长', icon: '副', color: '#7dd3fc',
+      thresholds: [1],
+      tiers: [{ name: '协助管理', desc: '友方全体最终伤害 +8%，最大生命 +10%', team: { finalPct: 8, hpPct: 10 } }]
+    },
+    {
+      id: 'special_director', kind: 'special', key: 'director', name: '年级主任', icon: '主', color: '#ffd166',
+      thresholds: [1],
+      tiers: [{ name: '统筹全局', desc: '友方全体最终伤害 +8%，最大生命 +10%', team: { finalPct: 8, hpPct: 10 } }]
+    }
+  ];
+
+  function getTrait(traitId) {
+    return TRAITS.find((t) => t.id === traitId) || null;
+  }
+
+  function emptyMods() {
+    return { hpPct: 0, atkPct: 0, apPct: 0, asPct: 0, skillPct: 0, finalPct: 0 };
+  }
+
+  function addMods(dst, src) {
+    if (!src) return dst;
+    for (const k of Object.keys(dst)) {
+      if (typeof src[k] === 'number') dst[k] += src[k];
+    }
+    return dst;
+  }
+
+  function traitCount(trait, heroes) {
+    if (trait.kind === 'subject') return heroes.filter((h) => h.subject === trait.subject).length;
+    if (trait.kind === 'class') return heroes.filter((h) => h.classes.indexOf(trait.cls) >= 0).length;
+    if (trait.kind === 'special' && trait.key === 'director') return heroes.filter((h) => h.director).length;
+    if (trait.kind === 'special' && trait.key === 'viceprincipal') return heroes.filter((h) => h.vicePrincipal).length;
+    return 0;
+  }
+
+  /**
+   * 根据上阵老师（只传 board 单位）计算羁绊。
+   * 同名老师重复上阵只算 1 位。
+   */
+  function computeSynergy(boardUnits) {
+    const uniq = new Set();
+    for (const u of boardUnits || []) uniq.add(u.heroId);
+    const heroes = [];
+    for (const id of uniq) if (HEROES[id]) heroes.push(HEROES[id]);
+
+    const traits = TRAITS.map((t) => {
+      const count = traitCount(t, heroes);
+      let active = -1;
+      for (let i = 0; i < t.thresholds.length; i++) if (count >= t.thresholds[i]) active = i;
+      const nextThreshold = active + 1 < t.thresholds.length ? t.thresholds[active + 1] : null;
+      return Object.assign({}, t, {
+        count,
+        active,
+        tier: active >= 0 ? t.tiers[active] : null,
+        nextThreshold
+      });
+    });
+
+    const teamMods = emptyMods();
+    const classMods = {};
+    for (const tr of traits) {
+      if (tr.active < 0) continue;
+      if (tr.kind === 'class') {
+        if (!classMods[tr.cls]) classMods[tr.cls] = emptyMods();
+        addMods(classMods[tr.cls], tr.tier.cls);
+      } else {
+        addMods(teamMods, tr.tier.team);
+      }
+    }
+    // 张蝶的专属被动（与「年级主任」羁绊叠加）
+    const directorPassive = uniq.has('zhangdie');
+    if (directorPassive) {
+      teamMods.atkPct += ZHANGDIE_PASSIVE.atkPct;
+      teamMods.apPct += ZHANGDIE_PASSIVE.apPct;
+    }
+    // 陈孟伟的专属被动（与「副校长」羁绊叠加，整体强度对标张蝶）
+    const vicePrincipalPassive = uniq.has('chenmengwei');
+    if (vicePrincipalPassive) {
+      teamMods.skillPct += CHEN_PASSIVE.skillPct;
+      teamMods.apPct += CHEN_PASSIVE.apPct;
+    }
+    return {
+      traits,
+      teamMods,
+      classMods,
+      activeCount: traits.filter((t) => t.active >= 0).length,
+      directorPassive,
+      vicePrincipalPassive
+    };
+  }
+
+  // ---------- 技能文案 / 面板数值 ----------
+  function skillText(heroOrId, star) {
+    const hero = typeof heroOrId === 'string' ? HEROES[heroOrId] : heroOrId;
+    if (!hero || !hero.skill) return '';
+    const si = Math.max(0, Math.min(2, (star || 1) - 1));
+    let text = hero.skill.desc;
+    for (const k of Object.keys(hero.skill.scale)) {
+      const v = hero.skill.scale[k][si];
+      text = text.split('{' + k + '}').join(String(v));
+    }
+    return text;
+  }
+
+  function baseStatsAtStar(heroId, star) {
+    const hero = HEROES[heroId];
+    if (!hero) return null;
+    const si = Math.max(0, Math.min(2, (star || 1) - 1));
+    return {
+      hp: Math.round(hero.hp * STAR_HP[si]),
+      atk: Math.round(hero.atk * STAR_ATK[si]),
+      armor: hero.armor + STAR_ARMOR_ADD[si],
+      mr: hero.mr + STAR_ARMOR_ADD[si],
+      atkInterval: hero.atkInterval,
+      range: hero.range,
+      moveInterval: hero.moveInterval,
+      maxMana: hero.maxMana
+    };
+  }
+
+  // ---------- 等级 / 经验 / 金币 ----------
+  function xpNeeded(level) {
+    return XP_NEEDED[level] || 0;
+  }
+
+  function gainXp(level, xp, amount) {
+    let l = level, x = xp + amount, gained = 0;
+    while (l < MAX_LEVEL) {
+      const need = XP_NEEDED[l];
+      if (x >= need) { x -= need; l++; gained++; } else break;
+    }
+    if (l >= MAX_LEVEL) x = 0;
+    return { level: l, xp: x, gained };
+  }
+
+  function streakBonus(streak) {
+    // 正连胜 2 场及以上，每回合额外 +7 金币；连败没有额外奖励
+    return (streak || 0) >= 2 ? WIN_STREAK_GOLD : 0;
+  }
+
+  function calcIncome(gold, streak) {
+    const base = 5;
+    const interest = Math.min(5, Math.floor(Math.max(0, gold) / 10));
+    const streakGold = streakBonus(streak);
+    return { base, interest, streak: streakGold, total: base + interest + streakGold };
+  }
+
+  // ---------- 商店 ----------
+  function getShopOdds(level) {
+    const odds = SHOP_ODDS[level] != null ? SHOP_ODDS[level] : SHOP_ODDS[START_LEVEL];
+    return { 1: odds[1], 2: odds[2], 3: odds[3] };
+  }
+
+  function rollShop(level, rng) {
+    rng = rng || Math.random;
+    const odds = getShopOdds(level);
+    const pools = { 1: [], 2: [], 3: [] };
+    for (const id of HERO_ORDER) {
+      const cost = HEROES[id].cost;
+      if (pools[cost]) pools[cost].push(id);
+    }
+    const shop = [];
+    for (let i = 0; i < 5; i++) {
+      const r = rng();
+      let cost;
+      if (r < odds[3]) cost = 3;
+      else if (r < odds[3] + odds[2]) cost = 2;
+      else cost = 1;
+      const pool = pools[cost];
+      shop.push(pool[Math.floor(rng() * pool.length)]);
+    }
+    return shop;
+  }
+
+  // ---------- 单位 / 布阵工具 ----------
+  function cloneUnits(units) {
+    return (units || []).map((u) => Object.assign({}, u, { pos: u.pos.slice() }));
+  }
+
+  function boardUnitsOf(units) {
+    return (units || []).filter((u) => u.zone === 'board');
+  }
+
+  function benchUnitsOf(units) {
+    return (units || []).filter((u) => u.zone === 'bench');
+  }
+
+  function findUnit(units, uid) {
+    return (units || []).find((u) => u.uid === uid) || null;
+  }
+
+  function occupiedBoardSet(units) {
+    const set = new Set();
+    for (const u of units) if (u.zone === 'board') set.add(u.pos[0] + ',' + u.pos[1]);
+    return set;
+  }
+
+  function firstFreeBenchIndex(units) {
+    const used = new Set();
+    for (const u of units) if (u.zone === 'bench') used.add(u.pos[0]);
+    for (let i = 0; i < BENCH_SIZE; i++) if (!used.has(i)) return i;
+    return -1;
+  }
+
+  function findAutoCell(units, heroId) {
+    const hero = HEROES[heroId];
+    const occ = occupiedBoardSet(units);
+    const preferredRows = hero.range <= 1 ? [3, 2, 0, 1] : [0, 1, 3, 2];
+    for (const r of preferredRows) {
+      for (const c of COLS_ORDER) {
+        if (!occ.has(r + ',' + c)) return { r, c };
+      }
+    }
+    return null;
+  }
+
+  function unitPower(unit) {
+    const h = HEROES[unit.heroId];
+    if (!h) return 0;
+    return unit.star * 1000000 + h.cost * 100000 + h.hp * 0.1 + h.atk * 2 + (h.range <= 1 ? 50 : 0);
+  }
+
+  /**
+   * 三张同名同星合成高一级；合成后的单位优先保留在棋盘上的那一张。
+   * 输入会被替换为新的单位数组（返回）。
+   */
+  function combineUnits(units) {
+    let list = cloneUnits(units);
+    let upgraded = false;
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const star of [1, 2]) {
+        const groups = new Map();
+        for (const u of list) {
+          if (u.star !== star) continue;
+          if (!groups.has(u.heroId)) groups.set(u.heroId, []);
+          groups.get(u.heroId).push(u);
+        }
+        for (const arr of groups.values()) {
+          if (arr.length < 3) continue;
+          const onBoard = arr.filter((u) => u.zone === 'board').sort((a, b) => (a.pos[0] - b.pos[0]) || (a.pos[1] - b.pos[1]));
+          const onBench = arr.filter((u) => u.zone === 'bench').sort((a, b) => a.pos[0] - b.pos[0]);
+          const survivor = onBoard[0] || onBench[0];
+          const others = arr.filter((u) => u !== survivor).slice(0, 2);
+          list = list.filter((u) => others.indexOf(u) < 0);
+          survivor.star = star + 1;
+          upgraded = true;
+          changed = true;
+          break;
+        }
+        if (changed) break;
+      }
+    }
+    return { units: list, upgraded };
+  }
+
+  /**
+   * 购买/获得一位老师：优先自动上阵（若有空位），否则进备战席；
+   * 随后自动合成。若备战席已满且没有触发合成则失败。
+   */
+  function acquireUnit(units, heroId, level, uid) {
+    if (!HEROES[heroId]) return { ok: false, reason: '未知老师' };
+    let list = cloneUnits(units);
+    const boardCount = list.filter((u) => u.zone === 'board').length;
+    let added = null;
+    if (boardCount < level) {
+      const cell = findAutoCell(list, heroId);
+      if (cell) added = { uid, heroId, star: 1, zone: 'board', pos: [cell.r, cell.c] };
+    }
+    if (!added) {
+      const bi = firstFreeBenchIndex(list);
+      if (bi >= 0) added = { uid, heroId, star: 1, zone: 'bench', pos: [bi] };
+      else {
+        // 备战席已满：只有能立刻三合一时才允许购入
+        const pairs = list.filter((u) => u.heroId === heroId && u.star === 1).length;
+        if (pairs < 2) return { ok: false, reason: '备战席已满' };
+        added = { uid, heroId, star: 1, zone: 'bench', pos: [BENCH_SIZE] };
+      }
+    }
+    list.push(added);
+    const combined = combineUnits(list);
+    list = combined.units;
+    const bench = list.filter((u) => u.zone === 'bench')
+      .sort((a, b) => (a.pos[0] === BENCH_SIZE ? 999 : a.pos[0]) - (b.pos[0] === BENCH_SIZE ? 999 : b.pos[0]));
+    bench.forEach((u, i) => { u.pos = [i]; });
+    if (bench.length > BENCH_SIZE || list.filter((u) => u.zone === 'board').length > level) {
+      return { ok: false, reason: '备战席已满' };
+    }
+    return { ok: true, units: list, upgraded: combined.upgraded };
+  }
+
+  /** 用于 UI 的“再买一张会升星吗？”判断 */
+  function wouldUpgrade(units, heroId, level) {
+    const res = acquireUnit(units, heroId, level, '__preview_uid__');
+    return !!(res.ok && res.upgraded);
+  }
+
+  /**
+   * 自动布阵：挑出战力最高的至多 level 位老师，近战放前排、远程放后排。
+   * 其余进备战席。
+   */
+  function autoArrange(units, level) {
+    const all = cloneUnits(units);
+    const sorted = all.slice().sort((a, b) => (unitPower(b) - unitPower(a)) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0));
+    const n = Math.min(level, sorted.length);
+    const chosen = sorted.slice(0, n);
+    const rest = sorted.slice(n);
+    const meleeCells = [];
+    const rangedCells = [];
+    for (const r of [3, 2]) for (const c of COLS_ORDER) meleeCells.push([r, c]);
+    for (const r of [0, 1]) for (const c of COLS_ORDER) rangedCells.push([r, c]);
+    const melee = chosen.filter((u) => HEROES[u.heroId].range <= 1).sort((a, b) => (unitPower(b) - unitPower(a)) || (a.uid < b.uid ? -1 : 1));
+    const ranged = chosen.filter((u) => HEROES[u.heroId].range > 1).sort((a, b) => (unitPower(b) - unitPower(a)) || (a.uid < b.uid ? -1 : 1));
+    const out = [];
+    let mi = 0, ri = 0;
+    for (const u of melee) { const cell = meleeCells[mi++]; u.zone = 'board'; u.pos = cell; out.push(u); }
+    for (const u of ranged) { const cell = rangedCells[ri++]; u.zone = 'board'; u.pos = cell; out.push(u); }
+    rest.forEach((u, i) => { u.zone = 'bench'; u.pos = [i]; out.push(u); });
+    return out;
+  }
+
+  /** 战斗开始前把备战席老师自动补进空位（不替换已上阵老师） */
+  function fillBoard(units, level) {
+    const list = cloneUnits(units);
+    for (;;) {
+      const boardCount = list.filter((u) => u.zone === 'board').length;
+      if (boardCount >= level) break;
+      const bench = list.filter((u) => u.zone === 'bench').sort((a, b) => (unitPower(b) - unitPower(a)) || (a.uid < b.uid ? -1 : 1));
+      if (!bench.length) break;
+      let moved = false;
+      for (const u of bench) {
+        const cell = findAutoCell(list, u.heroId);
+        if (!cell) break;
+        u.zone = 'board';
+        u.pos = [cell.r, cell.c];
+        moved = true;
+        break;
+      }
+      if (!moved) break;
+    }
+    return list;
+  }
+
+  // ---------- 战斗模拟 ----------
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function cheb(a, b) {
+    return Math.max(Math.abs(a.r - b.r), Math.abs(a.c - b.c));
+  }
+
+  /**
+   * 生成某一方（side: 0=玩家0，1=玩家1）的战斗单位。
+   * boardUnits 为该玩家棋盘上的单位（pos = [ownRow, col]，ownRow 0 为后排，3 为前排）。
+   * 自动应用学科/班级/年级主任羁绊与张蝶被动。
+   */
+  function buildTeamForBattle(boardUnits, side) {
+    const synergy = computeSynergy(boardUnits);
+    const teamMods = synergy.teamMods;
+    const list = [];
+    for (const u of boardUnits) {
+      const hero = HEROES[u.heroId];
+      if (!hero) continue;
+      const base = baseStatsAtStar(u.heroId, u.star);
+      const total = emptyMods();
+      addMods(total, teamMods);
+      for (const c of hero.classes) if (synergy.classMods[c]) addMods(total, synergy.classMods[c]);
+      const maxHp = Math.max(1, Math.round(base.hp * (1 + total.hpPct / 100)));
+      const atk = Math.max(1, Math.round(base.atk * (1 + total.atkPct / 100)));
+      const uid = (side === 0 ? 'A' : 'B') + u.uid;
+      const ownRow = u.pos[0], col = u.pos[1];
+      const unit = {
+        uid, ownerUid: u.uid, side, heroId: u.heroId, star: u.star,
+        name: hero.name, subject: hero.subject, tagline: hero.tagline,
+        r: side === 0 ? 7 - ownRow : ownRow, c: col,
+        hp: maxHp, maxHp, atk, armor: base.armor, mr: base.mr, range: base.range,
+        atkIntervalBase: base.atkInterval, asMult: 1 + total.asPct / 100,
+        moveInterval: base.moveInterval, maxMana: base.maxMana, mana: 0,
+        ap: 1 + total.apPct / 100,
+        skillMult: 1 + total.skillPct / 100,
+        finalMult: 1 + total.finalPct / 100,
+        shield: 0, shieldUntil: 0, stunUntil: 0, silenceUntil: 0,
+        atkDownPct: 0, atkDownUntil: 0, asDownPct: 0, asDownUntil: 0, asUpPct: 0, asUpUntil: 0,
+        atkCd: 0, moveCd: 0, alive: true,
+        meta: { uid, side, heroId: u.heroId, star: u.star, name: hero.name, subject: hero.subject, tagline: hero.tagline }
+      };
+      list.push(unit);
+    }
+    return list;
+  }
+
+  function statusFlags(u, time) {
+    let f = 0;
+    if (time < u.stunUntil - 1e-9) f |= 1;
+    if (time < u.silenceUntil - 1e-9) f |= 2;
+    if (time < u.atkDownUntil - 1e-9) f |= 4;
+    if (time < u.asDownUntil - 1e-9) f |= 8;
+    if (time < u.asUpUntil - 1e-9) f |= 16;
+    if (u.shield > 0 && time < u.shieldUntil - 1e-9) f |= 32;
+    return f;
+  }
+
+  /**
+   * 自动战斗。teams 为 [side0 单位, side1 单位]（由 buildTeamForBattle 生成，坐标为全局标准坐标）。
+   * 返回可直接发送给浏览器的回放数据：frames（每 200ms 一帧）、events、meta、winner 等。
+   */
+  function simulateBattle(opts) {
+    const teams = opts.teams || [[], []];
+    const seed = (opts.seed == null ? Math.floor(Math.random() * 1e9) : opts.seed) >>> 0;
+    const round = opts.round || 1;
+    const rng = mulberry32((seed ^ Math.imul(round, 2654435761)) >>> 0);
+    const units = [];
+    for (const side of [0, 1]) for (const u of teams[side] || []) units.push(Object.assign({}, u, { meta: Object.assign({}, u.meta) }));
+
+    const meta = units.map((u) => Object.assign({}, u.meta));
+    const events = [];
+    const frames = [];
+    const byUid = new Map(units.map((u) => [u.uid, u]));
+
+    function snapshot(t) {
+      const arr = [];
+      for (const u of units) {
+        if (!u.alive) continue;
+        arr.push([u.uid, u.r, u.c, Math.max(0, Math.round(u.hp)), u.maxHp, Math.floor(u.mana), u.maxMana, Math.round(u.shield || 0), statusFlags(u, t / 1000)]);
+      }
+      return { t, units: arr };
+    }
+
+    const aliveSideCount = (side) => units.reduce((n, u) => n + (u.alive && u.side === side ? 1 : 0), 0);
+    let a0 = aliveSideCount(0), a1 = aliveSideCount(1);
+    if (a0 === 0 || a1 === 0) {
+      frames.push(snapshot(0));
+      const winner = a0 > 0 ? 0 : (a1 > 0 ? 1 : null);
+      return {
+        seed, round, durationMs: 800, frames, events, meta, winner, timedOut: false,
+        survivors: units.filter((u) => u.alive).map((u) => ({ side: u.side, uid: u.uid, heroId: u.heroId, star: u.star }))
+      };
+    }
+
+    // 行动顺序每场随机一次，避免先后手偏差
+    for (let i = units.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = units[i]; units[i] = units[j]; units[j] = tmp;
+    }
+    frames.push(snapshot(0));
+
+    let simTime = 0;
+    let endTick = 0;
+
+    function emit(ev) {
+      ev.t = Math.round(simTime * 1000);
+      events.push(ev);
+    }
+    function posOf(u) { return [u.r, u.c]; }
+    function enemiesOf(unit) { return units.filter((u) => u.alive && u.side !== unit.side); }
+    function alliesOf(unit) { return units.filter((u) => u.alive && u.side === unit.side); }
+
+    function nearestEnemy(unit) {
+      let best = null, bd = Infinity, bhp = Infinity;
+      for (const e of units) {
+        if (!e.alive || e.side === unit.side) continue;
+        const d = cheb(unit, e);
+        if (d < bd || (d === bd && (e.hp < bhp || (e.hp === bhp && e.uid < best.uid)))) { best = e; bd = d; bhp = e.hp; }
+      }
+      return best;
+    }
+
+    function effectiveAtk(u, time) {
+      let a = u.atk;
+      if (time < u.atkDownUntil - 1e-9) a *= (1 - u.atkDownPct / 100);
+      return Math.max(1, a);
+    }
+    function currentAtkInterval(u, time) {
+      let as = u.asMult;
+      if (time < u.asUpUntil - 1e-9) as *= (1 + u.asUpPct / 100);
+      if (time < u.asDownUntil - 1e-9) as *= (1 - u.asDownPct / 100);
+      return Math.max(0.25, u.atkIntervalBase / Math.max(0.25, as));
+    }
+
+    function emitStatus(target, text) {
+      emit({ type: 'status', uid: target.uid, r: target.r, c: target.c, text });
+    }
+
+    function applyDamage(source, target, amount, dtype, time) {
+      if (!target.alive || amount <= 0) return 0;
+      amount = Math.max(1, Math.round(amount));
+      let remaining = amount;
+      if (target.shield > 0 && time < target.shieldUntil - 1e-9) {
+        const absorbed = Math.min(target.shield, remaining);
+        target.shield -= absorbed;
+        remaining -= absorbed;
+      }
+      const hpBefore = target.hp;
+      target.hp = Math.max(0, target.hp - remaining);
+      const actual = (hpBefore - target.hp) + (amount - remaining);
+      emit({ type: 'dmg', uid: target.uid, r: target.r, c: target.c, amt: actual || amount, dtype });
+      if (target.hp <= 0) {
+        target.hp = 0;
+        target.alive = false;
+        target.shield = 0;
+        emit({ type: 'death', uid: target.uid, r: target.r, c: target.c });
+      } else {
+        target.mana = Math.min(target.maxMana, target.mana + 6);
+      }
+      return actual;
+    }
+
+    function magicDamage(caster, target, baseValue, time) {
+      const raw = baseValue * caster.ap * caster.skillMult * caster.finalMult;
+      const mitigated = raw * 100 / (100 + target.mr);
+      return applyDamage(caster, target, mitigated, 'mag', time);
+    }
+    function physicalDamage(caster, target, rawBase, time) {
+      const raw = rawBase * caster.skillMult * caster.finalMult;
+      const mitigated = raw * 100 / (100 + target.armor);
+      return applyDamage(caster, target, mitigated, 'phys', time);
+    }
+
+    function basicAttack(attacker, target, time) {
+      const raw = effectiveAtk(attacker, time) * attacker.finalMult;
+      const mitigated = raw * 100 / (100 + target.armor);
+      applyDamage(attacker, target, mitigated, 'phys', time);
+      if (attacker.alive) attacker.mana = Math.min(attacker.maxMana, attacker.mana + 20);
+      attacker.atkCd = currentAtkInterval(attacker, time);
+    }
+
+    function findStep(unit, target) {
+      const occ = new Set();
+      for (const u of units) {
+        if (!u.alive || u === unit) continue;
+        occ.add(u.r * BOARD_COLS + u.c);
+      }
+      const start = unit.r * BOARD_COLS + unit.c;
+      const range = unit.range;
+      const queue = [start];
+      const prev = new Map([[start, -1]]);
+      let goal = -1;
+      let head = 0;
+      while (head < queue.length) {
+        const cur = queue[head++];
+        if (cur !== start) {
+          const r = Math.floor(cur / BOARD_COLS), c = cur % BOARD_COLS;
+          if (Math.max(Math.abs(r - target.r), Math.abs(c - target.c)) <= range) { goal = cur; break; }
+        }
+        const r = Math.floor(cur / BOARD_COLS), c = cur % BOARD_COLS;
+        for (const d of DIRS) {
+          const nr = r + d[0], nc = c + d[1];
+          if (nr < 0 || nr >= 8 || nc < 0 || nc >= BOARD_COLS) continue;
+          const nk = nr * BOARD_COLS + nc;
+          if (prev.has(nk) || occ.has(nk)) continue;
+          prev.set(nk, cur);
+          queue.push(nk);
+        }
+      }
+      if (goal !== -1) {
+        let cur = goal;
+        while (prev.get(cur) !== start && prev.get(cur) !== -1) cur = prev.get(cur);
+        return { r: Math.floor(cur / BOARD_COLS), c: cur % BOARD_COLS };
+      }
+      // 被堵住时退而求其次：走向能更接近目标的空格
+      let best = null, bestD = Infinity, bestE = Infinity;
+      for (const d of DIRS) {
+        const nr = unit.r + d[0], nc = unit.c + d[1];
+        if (nr < 0 || nr >= 8 || nc < 0 || nc >= BOARD_COLS) continue;
+        if (occ.has(nr * BOARD_COLS + nc)) continue;
+        const dd = Math.max(Math.abs(nr - target.r), Math.abs(nc - target.c));
+        const ee = (nr - target.r) * (nr - target.r) + (nc - target.c) * (nc - target.c);
+        if (dd < bestD || (dd === bestD && ee < bestE)) { best = { r: nr, c: nc }; bestD = dd; bestE = ee; }
+      }
+      if (best && bestD < cheb(unit, target)) return best;
+      return null;
+    }
+
+    function moveToward(unit, target) {
+      const step = findStep(unit, target);
+      if (step) { unit.r = step.r; unit.c = step.c; }
+    }
+
+    function castSkill(caster, time) {
+      const hero = HEROES[caster.heroId];
+      if (!hero || !hero.skill) return false;
+      const skill = hero.skill;
+      const si = caster.star - 1;
+      const val = (k) => skill.scale[k][si];
+      const enemies = enemiesOf(caster);
+      if (!enemies.length) return false;
+      const color = SUBJECTS[hero.subject] ? SUBJECTS[hero.subject].color : '#fff';
+      const emitSkill = (kind, extra) => {
+        const ev = { type: 'skill', src: caster.uid, skill: skill.name, kind, color, srcPos: posOf(caster) };
+        if (extra) Object.assign(ev, extra);
+        emit(ev);
+      };
+
+      switch (caster.heroId) {
+        case 'gaoju': {
+          const target = nearestEnemy(caster);
+          if (!target) return false;
+          emitSkill('single', { targets: [posOf(target)] });
+          magicDamage(caster, target, val('dmg'), time);
+          if (target.alive) {
+            target.atkDownPct = Math.max(time < target.atkDownUntil ? target.atkDownPct : 0, val('pct'));
+            target.atkDownUntil = time + val('dur');
+            emitStatus(target, '攻击降低');
+          }
+          break;
+        }
+        case 'gexiaofeng': {
+          const pool = enemies.slice();
+          for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
+          const picks = pool.slice(0, Math.min(val('hits'), pool.length));
+          emitSkill('multi', { targets: picks.map(posOf) });
+          for (const t of picks) magicDamage(caster, t, val('dmg'), time);
+          break;
+        }
+        case 'yeqing': {
+          const target = nearestEnemy(caster);
+          if (!target) return false;
+          emitSkill('single', { targets: [posOf(target)] });
+          magicDamage(caster, target, val('dmg'), time);
+          if (target.alive) {
+            target.silenceUntil = Math.max(target.silenceUntil, time + val('dur'));
+            emitStatus(target, '沉默');
+          }
+          break;
+        }
+        case 'limeng': {
+          const target = nearestEnemy(caster);
+          if (!target) return false;
+          const center = { r: target.r, c: target.c };
+          const victims = enemies.filter((e) => cheb(center, e) <= 1);
+          emitSkill('aoe', { center: posOf(center), radius: 1, targets: victims.map(posOf) });
+          for (const t of victims) {
+            if (!t.alive) continue;
+            magicDamage(caster, t, val('dmg'), time);
+            if (t.alive) {
+              t.asDownPct = Math.max(time < t.asDownUntil ? t.asDownPct : 0, val('asDown'));
+              t.asDownUntil = time + val('dur');
+              emitStatus(t, '攻速降低');
+            }
+          }
+          break;
+        }
+        case 'biandongyan': {
+          const allies = alliesOf(caster).slice().sort((a, b) => (a.hp / a.maxHp - b.hp / b.maxHp) || (a.uid < b.uid ? -1 : 1));
+          const picks = allies.slice(0, 2);
+          if (!picks.length) return false;
+          emitSkill('heal', { targets: picks.map(posOf) });
+          for (const t of picks) {
+            const healAmt = Math.round(val('heal') * caster.ap * caster.skillMult);
+            const before = t.hp;
+            t.hp = Math.min(t.maxHp, t.hp + healAmt);
+            const restored = Math.round(t.hp - before);
+            if (restored > 0) emit({ type: 'heal', uid: t.uid, r: t.r, c: t.c, amt: restored });
+            const shieldAmt = Math.round(val('shield') * caster.ap * caster.skillMult);
+            t.shield = Math.max(t.shield || 0, shieldAmt);
+            t.shieldUntil = time + 4;
+            emit({ type: 'shield', uid: t.uid, r: t.r, c: t.c, amt: shieldAmt });
+            emitStatus(t, '护盾');
+          }
+          break;
+        }
+        case 'wangwentao': {
+          const target = nearestEnemy(caster);
+          if (!target) return false;
+          const center = { r: target.r, c: target.c };
+          const victims = enemies.filter((e) => cheb(center, e) <= 1);
+          emitSkill('aoe', { center: posOf(center), radius: 1, targets: victims.map(posOf) });
+          for (const t of victims) if (t.alive) magicDamage(caster, t, val('dmg'), time);
+          break;
+        }
+        case 'huzimo': {
+          const target = nearestEnemy(caster);
+          if (!target) return false;
+          emitSkill('single', { targets: [posOf(target)] });
+          magicDamage(caster, target, val('dmg'), time);
+          const shieldAmt = Math.round(val('shield') * caster.ap * caster.skillMult);
+          caster.shield = Math.max(caster.shield || 0, shieldAmt);
+          caster.shieldUntil = time + 4;
+          emit({ type: 'shield', uid: caster.uid, r: caster.r, c: caster.c, amt: shieldAmt });
+          emitStatus(caster, '护盾');
+          break;
+        }
+        case 'tanyong': {
+          let target = null;
+          for (const e of enemies) {
+            if (!target || e.hp > target.hp || (e.hp === target.hp && e.uid < target.uid)) target = e;
+          }
+          if (!target) return false;
+          emitSkill('single', { targets: [posOf(target)] });
+          magicDamage(caster, target, val('dmg'), time);
+          if (target.alive) {
+            target.stunUntil = Math.max(target.stunUntil, time + val('dur'));
+            emitStatus(target, '眩晕');
+          }
+          break;
+        }
+        case 'panyaping': {
+          const picks = enemies.slice().sort((a, b) => (cheb(a, caster) - cheb(b, caster)) || (a.hp - b.hp) || (a.uid < b.uid ? -1 : 1)).slice(0, Math.min(val('hits'), enemies.length));
+          emitSkill('multi', { targets: picks.map(posOf) });
+          let actual = 0;
+          for (const t of picks) if (t.alive) actual += magicDamage(caster, t, val('dmg'), time);
+          if (caster.alive && actual > 0) {
+            const healAmt = Math.round(actual * val('pct') / 100);
+            const before = caster.hp;
+            caster.hp = Math.min(caster.maxHp, caster.hp + healAmt);
+            const restored = Math.round(caster.hp - before);
+            if (restored > 0) emit({ type: 'heal', uid: caster.uid, r: caster.r, c: caster.c, amt: restored });
+            emitStatus(caster, '同化');
+          }
+          break;
+        }
+        case 'dingjiyang': {
+          const target = nearestEnemy(caster);
+          if (!target) return false;
+          const center = { r: target.r, c: target.c };
+          const victims = enemies.filter((e) => cheb(center, e) <= 1);
+          emitSkill('aoe', { center: posOf(center), radius: 1, targets: victims.map(posOf) });
+          for (const t of victims) {
+            if (!t.alive) continue;
+            magicDamage(caster, t, val('dmg'), time);
+            if (t.alive) {
+              t.atkDownPct = Math.max(time < t.atkDownUntil ? t.atkDownPct : 0, val('pct'));
+              t.atkDownUntil = time + val('dur');
+              emitStatus(t, '攻击降低');
+            }
+          }
+          break;
+        }
+        case 'liuzhipeng': {
+          const picks = enemies.slice().sort((a, b) => (cheb(a, caster) - cheb(b, caster)) || (a.hp - b.hp) || (a.uid < b.uid ? -1 : 1)).slice(0, Math.min(val('hits'), enemies.length));
+          emitSkill('multi', { targets: picks.map(posOf) });
+          for (const t of picks) magicDamage(caster, t, val('dmg'), time);
+          caster.asUpPct = val('asUp');
+          caster.asUpUntil = time + val('dur');
+          emitStatus(caster, '攻速提升');
+          break;
+        }
+        case 'zouwen': {
+          const picks = enemies.slice().sort((a, b) => (cheb(a, caster) - cheb(b, caster)) || (a.hp - b.hp) || (a.uid < b.uid ? -1 : 1)).slice(0, Math.min(val('hits'), enemies.length));
+          emitSkill('multi', { targets: picks.map(posOf) });
+          for (const t of picks) {
+            if (!t.alive) continue;
+            magicDamage(caster, t, val('dmg'), time);
+            if (t.alive) {
+              t.mana = Math.max(0, (t.mana || 0) - val('mana'));
+              emitStatus(t, '法力削减');
+            }
+          }
+          break;
+        }
+        case 'shaoxinning': {
+          const target = nearestEnemy(caster);
+          if (!target) return false;
+          const center = { r: target.r, c: target.c };
+          const victims = enemies.filter((e) => cheb(center, e) <= 1);
+          emitSkill('aoe', { center: posOf(center), radius: 1, targets: victims.map(posOf) });
+          for (const t of victims) {
+            if (!t.alive) continue;
+            magicDamage(caster, t, val('dmg'), time);
+            if (t.alive) {
+              t.silenceUntil = Math.max(t.silenceUntil, time + val('dur'));
+              emitStatus(t, '沉默');
+            }
+          }
+          break;
+        }
+        case 'linyong': {
+          const target = nearestEnemy(caster);
+          if (!target) return false;
+          emitSkill('single', { targets: [posOf(target)] });
+          const raw = effectiveAtk(caster, time) * val('pct') / 100;
+          physicalDamage(caster, target, raw, time);
+          if (target.alive) {
+            target.stunUntil = Math.max(target.stunUntil, time + val('dur'));
+            emitStatus(target, '眩晕');
+          }
+          break;
+        }
+        case 'zhangmingzhe': {
+          const chain = [];
+          const first = nearestEnemy(caster);
+          if (!first) return false;
+          chain.push(first);
+          while (chain.length < 3) {
+            const last = chain[chain.length - 1];
+            const pool = enemies.filter((e) => e.alive && chain.indexOf(e) < 0);
+            if (!pool.length) break;
+            pool.sort((a, b) => (cheb(a, last) - cheb(b, last)) || (a.hp - b.hp) || (a.uid < b.uid ? -1 : 1));
+            chain.push(pool[0]);
+          }
+          emitSkill('chain', { targets: chain.map(posOf) });
+          const dmgs = [val('d1'), val('d2'), val('d3')];
+          for (let i = 0; i < chain.length; i++) if (chain[i].alive) magicDamage(caster, chain[i], dmgs[i], time);
+          if (chain[0].alive) {
+            chain[0].stunUntil = Math.max(chain[0].stunUntil, time + val('dur'));
+            emitStatus(chain[0], '眩晕');
+          }
+          break;
+        }
+        case 'chenmengwei': {
+          let best = null, bestCount = -1, bestDist = Infinity;
+          for (const e of enemies) {
+            let count = 0;
+            for (const o of enemies) if (cheb(e, o) <= 2) count++;
+            const d = cheb(e, caster);
+            if (count > bestCount || (count === bestCount && d < bestDist)) { best = e; bestCount = count; bestDist = d; }
+          }
+          if (!best) return false;
+          const center = { r: best.r, c: best.c };
+          const victims = enemies.filter((e) => cheb(center, e) <= 2);
+          emitSkill('aoe', { center: posOf(center), radius: 2, targets: victims.map(posOf) });
+          for (const t of victims) {
+            if (!t.alive) continue;
+            magicDamage(caster, t, val('dmg'), time);
+            if (t.alive) {
+              t.stunUntil = Math.max(t.stunUntil, time + val('dur'));
+              emitStatus(t, '眩晕');
+            }
+          }
+          break;
+        }
+        case 'zhangdie': {
+          let best = null, bestCount = -1, bestDist = Infinity;
+          for (const e of enemies) {
+            let count = 0;
+            for (const o of enemies) if (cheb(e, o) <= 2) count++;
+            const d = cheb(e, caster);
+            if (count > bestCount || (count === bestCount && d < bestDist)) { best = e; bestCount = count; bestDist = d; }
+          }
+          if (!best) return false;
+          const center = { r: best.r, c: best.c };
+          const victims = enemies.filter((e) => cheb(center, e) <= 2);
+          emitSkill('aoe', { center: posOf(center), radius: 2, targets: victims.map(posOf) });
+          for (const t of victims) {
+            if (!t.alive) continue;
+            magicDamage(caster, t, val('dmg'), time);
+            if (t.alive) {
+              t.stunUntil = Math.max(t.stunUntil, time + val('dur'));
+              emitStatus(t, '眩晕');
+            }
+          }
+          break;
+        }
+        default:
+          return false;
+      }
+      return true;
+    }
+
+    // ---------- 主循环 ----------
+    for (let tick = 1; tick <= MAX_TICKS; tick++) {
+      simTime = tick * (TICK_MS / 1000);
+      const dt = TICK_MS / 1000;
+      // 冷却与到期状态
+      for (const u of units) {
+        if (!u.alive) continue;
+        u.atkCd = Math.max(0, u.atkCd - dt);
+        u.moveCd = Math.max(0, u.moveCd - dt);
+        if (u.shield > 0 && simTime >= u.shieldUntil - 1e-9) u.shield = 0;
+        if (u.atkDownPct > 0 && simTime >= u.atkDownUntil - 1e-9) u.atkDownPct = 0;
+        if (u.asDownPct > 0 && simTime >= u.asDownUntil - 1e-9) u.asDownPct = 0;
+        if (u.asUpPct > 0 && simTime >= u.asUpUntil - 1e-9) u.asUpPct = 0;
+      }
+      for (const u of units) {
+        if (!u.alive) continue;
+        if (simTime < u.stunUntil - 1e-9) continue;
+        if (u.mana >= u.maxMana - 1e-9 && simTime >= u.silenceUntil - 1e-9) {
+          const cast = castSkill(u, simTime);
+          if (cast) { u.mana = 0; continue; }
+        }
+        const target = nearestEnemy(u);
+        if (!target) continue;
+        const dist = cheb(u, target);
+        if (dist <= u.range) {
+          if (u.atkCd <= 1e-9) basicAttack(u, target, simTime);
+        } else if (u.moveCd <= 1e-9) {
+          moveToward(u, target);
+          u.moveCd = u.moveInterval;
+        }
+      }
+      const ended = aliveSideCount(0) === 0 || aliveSideCount(1) === 0 || tick === MAX_TICKS;
+      if (tick % FRAME_STEP === 0 || ended) frames.push(snapshot(Math.round(simTime * 1000)));
+      if (ended) { endTick = tick; break; }
+    }
+
+    a0 = aliveSideCount(0); a1 = aliveSideCount(1);
+    let winner = null, timedOut = false;
+    if (a0 > 0 && a1 === 0) winner = 0;
+    else if (a1 > 0 && a0 === 0) winner = 1;
+    else if (a0 > 0 && a1 > 0) {
+      timedOut = true;
+      let s0 = 0, s1 = 0, m0 = 0, m1 = 0;
+      for (const u of units) {
+        if (!u.alive) continue;
+        if (u.side === 0) { s0 += u.hp + (u.shield || 0); m0 += u.maxHp; }
+        else { s1 += u.hp + (u.shield || 0); m1 += u.maxHp; }
+      }
+      const r0 = m0 > 0 ? s0 / m0 : 0, r1 = m1 > 0 ? s1 / m1 : 0;
+      if (Math.abs(r0 - r1) > 0.001) winner = r0 > r1 ? 0 : 1;
+    }
+
+    return {
+      seed, round,
+      durationMs: Math.max(800, endTick * TICK_MS),
+      frames, events, meta, winner, timedOut,
+      survivors: units.filter((u) => u.alive).map((u) => ({ side: u.side, uid: u.uid, heroId: u.heroId, star: u.star }))
+    };
+  }
+
+  // 星级对应的出售价格（按投入原价返还）
+  function sellValue(heroId, star) {
+    const hero = HEROES[heroId];
+    if (!hero) return 0;
+    const copies = Math.pow(3, (star || 1) - 1);
+    return hero.cost * copies;
+  }
+
+  return {
+    // 常量
+    TICK_MS, FRAME_STEP, MAX_TICKS, MAX_ROUNDS, MAX_LEVEL, START_LEVEL, START_GOLD, START_HP,
+    BENCH_SIZE, BOARD_ROWS, BOARD_COLS, XP_NEEDED, SHOP_ODDS, WIN_STREAK_GOLD, SUBJECTS, HEROES, HERO_ORDER, TRAITS,
+    // 数据查询
+    getHero, getTrait, skillText, baseStatsAtStar, xpNeeded, gainXp, streakBonus, calcIncome,
+    getShopOdds, rollShop, sellValue,
+    // 羁绊
+    computeSynergy,
+    // 单位/布阵
+    cloneUnits, boardUnitsOf, benchUnitsOf, findUnit, unitPower, combineUnits, acquireUnit, wouldUpgrade,
+    autoArrange, fillBoard,
+    // 战斗
+    buildTeamForBattle, simulateBattle
+  };
+});
