@@ -755,3 +755,44 @@ button.unit:hover { transform: translateY(-1px); border-color: var(--c); }
   .timer-wrap { width: 94px; }
   .shop-card { flex-basis: 128px; }
 }
+
+/* ---------- 4费 / 5费 与藏书阁 ---------- */
+.hero-card.cost4 { border-color: rgba(199, 140, 255, .55); background: linear-gradient(160deg, rgba(199, 140, 255, .18), #14251e 65%); }
+.hero-card.cost5 { border-color: rgba(255, 122, 122, .65); background: linear-gradient(160deg, rgba(255, 122, 122, .2), #221a1a 65%); box-shadow: inset 0 0 24px rgba(255, 122, 122, .08); }
+.hero-card.cost4 .cost-badge { color: #1c0b31; background: #d6b7ff; }
+.hero-card.cost5 .cost-badge { color: #2b0b0b; background: #ffb2b2; }
+.shop-card.cost4 { border-color: rgba(199, 140, 255, .62); box-shadow: inset 0 0 24px rgba(199, 140, 255, .09); }
+.shop-card.cost5 { border-color: rgba(255, 122, 122, .68); box-shadow: inset 0 0 24px rgba(255, 122, 122, .1); }
+.shop-card.cost4 .sc-cost { color: #e3ccff; }
+.shop-card.cost5 .sc-cost { color: #ffb9b9; }
+.book-shelf-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; padding: 8px 0 0; border-top: 1px solid var(--line); font-size: 12px; font-weight: 800; color: var(--gold); }
+.book-shelf { display: flex; flex-wrap: wrap; gap: 5px; max-height: 82px; overflow: auto; }
+.book-empty { font-size: 11px; color: var(--dim); }
+.book-chip { font-size: 10.5px; color: #ffe6b0; background: rgba(241, 201, 107, .1); border: 1px solid rgba(241, 201, 107, .28); border-radius: 999px; padding: 3px 7px; white-space: nowrap; }
+.book-modal { width: min(100%, 790px); }
+.book-shop { display: flex; flex-direction: column; gap: 9px; }
+.book-shop-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.book-count { color: var(--gold); font-weight: 800; }
+.book-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.book-card { --c: #9ab2a6; display: flex; align-items: flex-start; gap: 9px; padding: 10px; border: 1px solid color-mix(in srgb, var(--c) 42%, var(--line)); border-radius: 11px; background: linear-gradient(160deg, color-mix(in srgb, var(--c) 12%, #162a23), #10201b 80%); }
+.book-card.cant { opacity: .62; }
+.book-icon { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-weight: 900; color: #101a16; background: var(--c); box-shadow: 0 3px 10px rgba(0,0,0,.3); }
+.book-main { flex: 1 1 auto; min-width: 0; }
+.book-name { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; font-weight: 800; color: #fff; }
+.book-cost { color: var(--gold); font-size: 11.5px; white-space: nowrap; }
+.book-meta { margin-top: 2px; font-size: 10.5px; color: var(--muted); }
+.book-desc { margin-top: 4px; font-size: 11px; line-height: 1.5; color: #cfe0d6; }
+.book-card .btn { flex: 0 0 auto; align-self: center; }
+.help-books { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 7px; }
+.help-book { background: rgba(0,0,0,.18); border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px; font-size: 11.5px; line-height: 1.5; color: #cfe0d6; }
+.help-book b { color: #fff; }
+.help-book-meta { float: right; color: var(--gold); font-size: 10.5px; }
+.float-pop.execute { color: #ff7b7b; font-size: 15px; font-weight: 900; text-shadow: 0 0 12px rgba(255, 80, 80, .8), 0 2px 0 #2a0000; }
+.float-pop.regen { color: #9dffc4; font-size: 10.5px; }
+.battle-hud.result-win, .battle-hud.result-lose { animation: hudResult .5s cubic-bezier(.2,.9,.3,1.2); }
+@keyframes hudResult { 0% { transform: translateX(-50%) scale(.86); opacity: 0; } 65% { transform: translateX(-50%) scale(1.06); opacity: 1; } 100% { transform: translateX(-50%) scale(1); } }
+@media (max-width: 640px) {
+  .book-grid { grid-template-columns: 1fr; }
+  .book-card { padding: 8px; }
+  .book-desc { font-size: 10.5px; }
+}

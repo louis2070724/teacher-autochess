@@ -57,9 +57,10 @@
           <div class="home-card rules-card">
             <div class="card-label">怎么玩</div>
             <ol class="rule-list">
-              <li><b>买老师</b>：准备阶段点击商店里的长方形卡片购买（卡片显示姓名、班级、学科与技能）；点击己方老师选中，再点目标格子或备战席即可移动/交换。战斗中也能买卡、卖卡。</li>
+              <li><b>买老师</b>：点击商店里的长方形卡片购买（显示姓名、班级、学科与技能）；战斗中也能买卡、卖卡。可以锁定商店，把本轮 5 张卡保留到下一回合，解锁后才会免费换新一批。</li>
               <li><b>上阵与升星</b>：等级越高可上阵老师越多；3 张同名同星老师自动合成升星。</li>
-              <li><b>羁绊</b>：上阵不同老师凑齐同学科 / 同班级人数，触发强力羁绊（同名只算 1 人）。</li>
+              <li><b>羁绊与学科</b>：上阵不同老师凑齐同学科 / 同班级人数触发羁绊（同名只算 1 人），例如减伤、增伤、回血；班主任羁绊每回合额外 +2 / +4 金币，校长会加入人数最多的班级。</li>
+              <li><b>藏书阁</b>：用金币购买学科书籍，全队永久生效，每本 4 金币、最多 6 本；准备和战斗中都可购买。</li>
               <li><b>自动战斗</b>：双方准备完成（或倒计时结束）后自动开战，败方按对方存活老师扣血。</li>
               <li><b>获胜</b>：对手生命归零，或第 18 回合结束后生命更高者获胜。</li>
             </ol>
@@ -69,7 +70,7 @@
         <div class="roster-section">
           <div class="section-head">
             <h2>老师图鉴</h2>
-            <span class="muted">点击卡片查看技能与数值 · 3费：张蝶（年级主任）、陈孟伟（副校长） · 五科组长 2 费 · 其余 1 费</span>
+            <span class="muted">点击卡片查看技能与数值 · 校长 5 费 · 张蝶/陈孟伟 4 费 · 学科组长 3 费 · 班主任 2 费 · 其余 1 费</span>
           </div>
           <div id="homeRoster" class="roster-grid"></div>
         </div>
@@ -171,6 +172,8 @@
         <aside class="panel right-panel">
           <div class="panel-title">老师详情</div>
           <div id="detailPanel" class="detail-panel"></div>
+          <div class="book-shelf-head"><span>藏书</span><span class="muted" id="bookCount">0/6</span></div>
+          <div id="bookShelf" class="book-shelf"></div>
         </aside>
       </div>
 
@@ -204,10 +207,13 @@
             <h3>怎么玩</h3>
             <ul class="rule-list compact">
               <li>准备阶段点击商店里的长方形卡片购买老师（显示姓名、班级、学科与技能）；点击己方老师选中，再点击棋盘/备战席目标格即可移动或交换。每回合准备/市场时间 120 秒，战斗中也可以买卡、卖卡。</li>
+              <li>商店可以锁定：点「锁定商店」后本轮 5 张卡保留到下一回合，解锁后下回合才会免费换新一批（刷新需先解锁）。</li>
               <li>升级（买经验或每回合自动 +2 经验）可增加上阵人数，最高 8 级。</li>
               <li>3 张同名同星老师自动合成：二星属性约为 1.8 倍生命、1.5 倍攻击；三星约为 3.2 倍生命、2.25 倍攻击。</li>
               <li>准备完成（或倒计时结束）后自动战斗。败方按对方存活老师扣血；100 血归零或 18 回合结束时分高者胜。</li>
-              <li>金币收入 = 5 基础 + 利息（每 10 金币 +1，最多 +5）+ 连胜奖励；连胜达到 2 场及以上时，当回合连胜奖励为 7 金币；胜利额外 +1。上一回合落败的一方下回合获得 1 次免费刷新。</li>
+              <li>每回合基础金币 8；利息每 10 金币 +1（最多 +5）；达到 2 连胜及以上时每回合额外 +2（无利息时共 10 金币）。班主任羁绊每回合再额外 +2 / +4 金币。上一回合落败的一方下回合获得 1 次免费刷新。</li>
+              <li>费用：校长王俊成 5 费；张蝶、陈孟伟 4 费；葛晓峰、邹闻、林勇、丁激扬、潘亚萍（学科组长）3 费；高菊、李萌、王文涛、胡子墨、谭勇（班主任）2 费；其余 1 费。5 费卡只在高等级商店少量出现。</li>
+              <li>书架：点商店下方「藏书阁」用金币购买学科书籍（每本 4 金币、最多 6 本），全队永久获得加成；战斗中也能购买。</li>
               <li>安装到桌面：Chrome / Edge 打开固定网址后，点首页「安装到桌面」或地址栏的安装图标；iPhone / iPad 用 Safari 打开，点分享 → 添加到主屏幕。安装后从桌面图标直接进入，不需要下载脚本。</li>
             </ul>
           </div>
@@ -216,10 +222,26 @@
             <div id="helpTraits" class="help-traits"></div>
           </div>
           <div class="help-block">
+            <h3>学科书籍</h3>
+            <div id="helpBooks" class="help-books"></div>
+          </div>
+          <div class="help-block">
             <h3>老师图鉴</h3>
             <div id="helpRoster" class="roster-grid help-roster"></div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- 藏书阁 -->
+    <div id="bookModal" class="overlay hidden">
+      <div class="modal book-modal">
+        <div class="modal-head">
+          <h2>📚 藏书阁</h2>
+          <button class="icon-btn" data-action="closeBooks">×</button>
+        </div>
+        <p class="tiny-note">每本 4 金币，购买后立即对全队永久生效，最多 6 本；准备阶段和战斗中均可购买。</p>
+        <div id="bookShop" class="book-shop"></div>
       </div>
     </div>
 

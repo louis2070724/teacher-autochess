@@ -258,7 +258,8 @@ function makePlayer(slot, name, token, opts) {
   return Object.assign({
     slot, name, token, peer: null, connected: false, bot: false, botTimer: null,
     hp: E.START_HP, gold: E.START_GOLD, level: E.START_LEVEL, xp: 0, streak: 0,
-    units: [], shop: [], ready: false, rematch: false, lastIncome: null, freeRefresh: 0
+    units: [], shop: [], ready: false, rematch: false, lastIncome: null, freeRefresh: 0,
+    shopLocked: false, books: []
   }, opts || {});
 }
 function makeRoom(code, practice) {
@@ -536,7 +537,8 @@ function privatePlayer(p) {
     xpNeeded: E.xpNeeded(p.level), streak: p.streak, ready: !!p.ready,
     connected: !!p.connected, bot: !!p.bot,
     units: E.cloneUnits(p.units), shop: p.shop.slice(), lastIncome: p.lastIncome || null,
-    freeRefresh: p.freeRefresh || 0
+    freeRefresh: p.freeRefresh || 0, shopLocked: !!p.shopLocked, books: (p.books || []).slice(),
+    booksMax: E.MAX_BOOKS
   };
 }
 function makeState(room, p) {
@@ -625,6 +627,7 @@ function resetForNewGame(room) {
     p.hp = E.START_HP; p.gold = E.START_GOLD; p.level = E.START_LEVEL; p.xp = 0;
     p.streak = 0; p.units = []; p.shop = E.rollShop(E.START_LEVEL); p.ready = false;
     p.rematch = false; p.lastIncome = null; p.freeRefresh = 0;
+    p.shopLocked = false; p.books = [];
   }
 }
 
@@ -665,8 +668,8 @@ function beginBattle(room) {
   for (const p of players) p.units = E.fillBoard(p.units, p.level);
 
   const teams = [
-    E.buildTeamForBattle(E.boardUnitsOf(room.players[0].units), 0),
-    E.buildTeamForBattle(E.boardUnitsOf(room.players[1].units), 1)
+    E.buildTeamForBattle(E.boardUnitsOf(room.players[0].units), 0, room.players[0].books || []),
+    E.buildTeamForBattle(E.boardUnitsOf(room.players[1].units), 1, room.players[1].books || [])
   ];
   const data = E.simulateBattle({ teams, seed: Math.floor(Math.random() * 0x7fffffff), round: room.round });
   const winner = data.winner;
@@ -686,13 +689,12 @@ function beginBattle(room) {
     if (winner === null) p.streak = 0;
     else if (winner === slot) p.streak = p.streak > 0 ? p.streak + 1 : 1;
     else p.streak = p.streak < 0 ? p.streak - 1 : -1;
-    if (winner === slot) p.gold += 1;
     result[slot] = {
       slot, dmg, hpBefore, hpAfter: p.hp, streak: p.streak, won: winner === slot,
-      winBonus: winner === slot ? 1 : 0
+      winBonus: 0
     };
   }
-  const playbackMs = Math.max(800, data.durationMs + 1800) / SPEED;
+  const playbackMs = Math.max(800, data.durationMs + 2800) / SPEED;
   const now = Date.now();
   room.battle = { data, result, startedAt: now, endsAt: now + playbackMs, playbackMs, winner, timedOut: !!data.timedOut };
   room.deadline = now + playbackMs;
@@ -725,11 +727,19 @@ function finalizeBattle(room) {
   for (const p of players) {
     // 上一回合的败方获得本回合一次免费刷新；不跨回合累计
     p.freeRefresh = (battleWinner !== null && p.slot !== battleWinner) ? 1 : 0;
-    const income = E.calcIncome(p.gold, p.streak);
+    const wonBattle = battleWinner === p.slot;
+    const syn = E.computeSynergy(E.boardUnitsOf(p.units));
+    const income = E.calcIncome(p.gold, p.streak, 0, syn.goldPerRound || 0);
     p.gold += income.total;
     const up = applyXp(p, 2);
-    p.lastIncome = { base: income.base, interest: income.interest, streak: income.streak, total: income.total, xpGain: 2, leveledUp: up.gained > 0 };
-    p.shop = E.rollShop(p.level);
+    p.lastIncome = {
+      base: income.base, interest: income.interest, win: income.win, streak: income.streak,
+      extra: income.extra, total: income.total, xpGain: 2, leveledUp: up.gained > 0,
+      headteacherActive: syn.traits.some((t) => t.id === 'class_headteacher' && t.active),
+      shopCarried: !!p.shopLocked
+    };
+    // 锁定商店：本轮卡池保留到下一回合；解锁后才会正常刷新
+    if (!p.shopLocked) p.shop = E.rollShop(p.level);
   }
   beginPrep(room, PREP_MS);
 }
@@ -890,11 +900,15 @@ function handleMessage(peer, msg) {
   if (room.phase === 'battle') {
     if (t === 'buy') return onBuy(room, player, peer, msg);
     if (t === 'sell') return onSell(room, player, peer, msg);
+    if (t === 'lockShop') return onLock(room, player, peer, msg);
+    if (t === 'buyBook') return onBuyBook(room, player, peer, msg);
     return;
   }
 
   if (t === 'buy') return onBuy(room, player, peer, msg);
   if (t === 'refresh') return onRefresh(room, player, peer);
+  if (t === 'lockShop') return onLock(room, player, peer, msg);
+  if (t === 'buyBook') return onBuyBook(room, player, peer, msg);
   if (t === 'buyXp') return onBuyXp(room, player, peer);
   if (t === 'sell') return onSell(room, player, peer, msg);
   if (t === 'move') return onMove(room, player, peer, msg);
@@ -1008,7 +1022,26 @@ function onBuy(room, player, peer, msg) {
   if (res.upgraded) notifyRoom(room, player.name + ' 合成了更高星的老师！');
 }
 
+function onLock(room, player, peer, msg) {
+  player.shopLocked = msg.locked === undefined || msg.locked === null ? !player.shopLocked : !!msg.locked;
+  broadcastState(room);
+  reject(peer, player.shopLocked ? '商店已锁定：本轮卡牌会保留到下一回合' : '商店已解锁，下回合正常刷新');
+}
+
+function onBuyBook(room, player, peer, msg) {
+  const book = E.getBook(String(msg.bookId || ''));
+  if (!book) return reject(peer, '未知的书籍');
+  const books = player.books || (player.books = []);
+  if (books.length >= E.MAX_BOOKS) return reject(peer, '藏书已满（最多 ' + E.MAX_BOOKS + ' 本）');
+  if (player.gold < book.cost) return reject(peer, '金币不足（' + book.name + ' 需要 ' + book.cost + ' 金币）');
+  player.gold -= book.cost;
+  books.push(book.id);
+  broadcastState(room);
+  reject(peer, '已购入《' + book.name + '》：' + book.desc);
+}
+
 function onRefresh(room, player, peer) {
+  if (player.shopLocked) return reject(peer, '商店已锁定，请先解锁再刷新');
   if (player.freeRefresh > 0) {
     player.freeRefresh -= 1;
     player.shop = E.rollShop(player.level);
