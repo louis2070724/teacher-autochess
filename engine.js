@@ -137,7 +137,7 @@
       }
     },
     zouwen: {
-      id: 'zouwen', name: '邹闻', subject: '英语', classes: [11], cost: 3, leader: true, avatar: '闻',
+      id: 'zouwen', name: '邹闻', subject: '英语', classes: [10, 11], cost: 3, leader: true, avatar: '闻',
       tagline: '英语学科组长 · 11班',
       hp: 730, atk: 60, armor: 30, mr: 31, atkInterval: 0.95, range: 3, moveInterval: 0.42, maxMana: 75,
       skill: {
@@ -307,32 +307,39 @@
     },
     {
       id: 'class_13', kind: 'class', cls: 13, name: '13班', icon: '13', color: '#f3c969',
-      thresholds: [2, 4],
+      thresholds: [2, 4, 6],
       tiers: [
-        { name: '学霸班', desc: '13班老师 最大生命 +18%，法术强度 +10%，受到伤害 -5%', cls: { hpPct: 18, apPct: 10, dmgReducePct: 5 } },
-        { name: '学霸班·进阶', desc: '13班老师 最大生命 +35%，法术强度 +22%，受到伤害 -10%', cls: { hpPct: 35, apPct: 22, dmgReducePct: 10 } }
+        { name: '素质2班', desc: '13班老师 最大生命 +18%，法术强度 +10%，受到伤害 -5%', cls: { hpPct: 18, apPct: 10, dmgReducePct: 5 } },
+        { name: '素质2班·进阶', desc: '13班老师 最大生命 +35%，法术强度 +22%，受到伤害 -10%', cls: { hpPct: 35, apPct: 22, dmgReducePct: 10 } },
+        { name: '素质2班·完全体', desc: '13班老师 最大生命 +55%，法术强度 +35%，受到伤害 -15%，每秒回复 1.5% 最大生命', cls: { hpPct: 55, apPct: 35, dmgReducePct: 15, regenPct: 1.5 } }
       ]
     },
     {
       id: 'class_12', kind: 'class', cls: 12, name: '12班', icon: '12', color: '#ff9fc6',
-      thresholds: [2, 3],
+      thresholds: [2, 4, 6],
       tiers: [
-        { name: '文艺班', desc: '12班老师 法术强度 +20%，攻击速度 +10%', cls: { apPct: 20, asPct: 10 } },
-        { name: '文艺班·进阶', desc: '12班老师 法术强度 +40%，攻击速度 +20%，最终伤害 +6%', cls: { apPct: 40, asPct: 20, finalPct: 6 } }
+        { name: '素质1班', desc: '12班老师 法术强度 +20%，攻击速度 +10%', cls: { apPct: 20, asPct: 10 } },
+        { name: '素质1班·进阶', desc: '12班老师 法术强度 +40%，攻击速度 +20%，最终伤害 +6%', cls: { apPct: 40, asPct: 20, finalPct: 6 } },
+        { name: '素质1班·完全体', desc: '12班老师 法术强度 +60%，攻击速度 +32%，最终伤害 +12%', cls: { apPct: 60, asPct: 32, finalPct: 12 } }
       ]
     },
     {
       id: 'class_11', kind: 'class', cls: 11, name: '11班', icon: '11', color: '#7dd3fc',
-      thresholds: [2, 4],
+      thresholds: [2, 4, 6],
       tiers: [
-        { name: '理科班', desc: '11班老师 攻击力 +22%，技能伤害 +15%', cls: { atkPct: 22, skillPct: 15 } },
-        { name: '理科班·进阶', desc: '11班老师 攻击力 +36%，技能伤害 +26%，最终伤害 +8%', cls: { atkPct: 36, skillPct: 26, finalPct: 8 } }
+        { name: '邓班', desc: '11班老师 攻击力 +22%，技能伤害 +15%', cls: { atkPct: 22, skillPct: 15 } },
+        { name: '邓班·进阶', desc: '11班老师 攻击力 +36%，技能伤害 +26%，最终伤害 +8%', cls: { atkPct: 36, skillPct: 26, finalPct: 8 } },
+        { name: '邓班·完全体', desc: '11班老师 攻击力 +55%，技能伤害 +40%，最终伤害 +14%', cls: { atkPct: 55, skillPct: 40, finalPct: 14 } }
       ]
     },
     {
       id: 'class_10', kind: 'class', cls: 10, name: '10班', icon: '10', color: '#86efac',
-      thresholds: [2],
-      tiers: [{ name: '实验班', desc: '10班老师 攻击速度 +15%，法术强度 +18%，每秒回复 1.5% 最大生命', cls: { asPct: 15, apPct: 18, regenPct: 1.5 } }]
+      thresholds: [2, 4, 6],
+      tiers: [
+        { name: '理科实验2班', desc: '10班老师 攻击速度 +15%，法术强度 +18%，每秒回复 1.5% 最大生命', cls: { asPct: 15, apPct: 18, regenPct: 1.5 } },
+        { name: '理科实验2班·进阶', desc: '10班老师 攻击速度 +28%，法术强度 +32%，每秒回复 2% 最大生命', cls: { asPct: 28, apPct: 32, regenPct: 2 } },
+        { name: '理科实验2班·完全体', desc: '10班老师 攻击速度 +45%，法术强度 +50%，每秒回复 3% 最大生命，最终伤害 +8%', cls: { asPct: 45, apPct: 50, regenPct: 3, finalPct: 8 } }
+      ]
     },
     {
       id: 'class_6', kind: 'class', cls: 6, name: '6班', icon: '06', color: '#fda4af',
