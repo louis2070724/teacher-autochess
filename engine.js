@@ -53,14 +53,15 @@
     '管理': { key: 'admin', short: '管', icon: '管', color: '#ffd166' }
   };
 
-  // ---------- 学科装备（书籍）：购买后整支队伍永久获得加成 ----------
+  // ---------- 学科装备（书籍）：只能穿戴给一名老师，增益只对穿戴者生效 ----------
   const BOOKS = [
-    { id: 'wenxin', subject: '语文', name: '墨韵文心录', icon: '墨', cost: 4, desc: '文以载道。全体友方法术强度 +12%，最终伤害 +3%。', team: { apPct: 12, finalPct: 3 } },
-    { id: 'tianyuan', subject: '数学', name: '天元算经', icon: '筹', cost: 4, desc: '以算驭战。全体友方技能伤害 +10%，受到伤害 -4%。', team: { skillPct: 10, dmgReducePct: 4 } },
-    { id: 'wanling', subject: '英语', name: '万国声律志', icon: '律', cost: 4, desc: '声入心通。全体友方攻击速度 +12%，最终伤害 +3%。', team: { asPct: 12, finalPct: 3 } },
-    { id: 'gewu', subject: '物理', name: '格物致知篇', icon: '格', cost: 4, desc: '即物穷理。全体友方攻击力 +14%，最终伤害 +4%。', team: { atkPct: 14, finalPct: 4 } },
-    { id: 'lianhua', subject: '化学', name: '炼化手札', icon: '炼', cost: 4, desc: '变化无穷。全体友方法术强度 +12%，每秒回复 1.5% 最大生命。', team: { apPct: 12, regenPct: 1.5 } },
-    { id: 'shengsheng', subject: '生物', name: '生生不息图', icon: '生', cost: 4, desc: '万物并育。全体友方最大生命 +12%，每秒回复 1.5% 最大生命。', team: { hpPct: 12, regenPct: 1.5 } }
+    { id: 'wenxin', subject: '语文', name: '墨韵文心录', icon: '墨', cost: 2, desc: '文以载道。穿戴者法术强度 +12%，最终伤害 +3%。', team: { apPct: 12, finalPct: 3 } },
+    { id: 'tianyuan', subject: '数学', name: '天元算经', icon: '筹', cost: 2, desc: '以算驭战。穿戴者技能伤害 +10%，受到伤害 -4%。', team: { skillPct: 10, dmgReducePct: 4 } },
+    { id: 'wanling', subject: '英语', name: '万国声律志', icon: '律', cost: 2, desc: '声入心通。穿戴者攻击速度 +12%，最终伤害 +3%。', team: { asPct: 12, finalPct: 3 } },
+    { id: 'gewu', subject: '物理', name: '格物致知篇', icon: '格', cost: 2, desc: '即物穷理。穿戴者攻击力 +14%，最终伤害 +4%。', team: { atkPct: 14, finalPct: 4 } },
+    { id: 'lianhua', subject: '化学', name: '炼化手札', icon: '炼', cost: 2, desc: '变化无穷。穿戴者法术强度 +12%，每秒回复 1.5% 最大生命。', team: { apPct: 12, regenPct: 1.5 } },
+    { id: 'shengsheng', subject: '生物', name: '生生不息图', icon: '生', cost: 2, desc: '万物并育。穿戴者最大生命 +12%，每秒回复 1.5% 最大生命。', team: { hpPct: 12, regenPct: 1.5 } },
+    { id: 'shikong', subject: '通用', name: '时空逆转书', icon: '逆', cost: 6, desc: '逆转时空。穿戴者首次阵亡时，以 40% 最大生命复活一次。', team: {}, revivePct: 40 }
   ];
 
   // ---------- 英雄（老师） ----------
@@ -176,15 +177,26 @@
         scale: { dmg: [270, 400, 610], dur: [1.3, 1.5, 1.7] }
       }
     },
+    fandenglin: {
+      id: 'fandenglin', name: '樊登临', subject: '数学', classes: [9, 3], cost: 1, avatar: '樊',
+      tagline: '9班 · 3班',
+      hp: 600, atk: 51, armor: 23, mr: 27, atkInterval: 0.98, range: 2, moveInterval: 0.42, maxMana: 75,
+      skill: {
+        name: '数形结合', kind: 'multi', color: SUBJECTS['数学'].color,
+        desc: '向最近的 {hits} 名敌人各画一条辅助线，造成 {dmg} 点魔法伤害，并使其攻击速度降低 {asDown}%，持续 {dur} 秒。',
+        scale: { hits: [2, 2, 3], dmg: [140, 215, 335], asDown: [20, 25, 30], dur: [3, 3.5, 4] }
+      }
+    },
     chenmengwei: {
       id: 'chenmengwei', name: '陈孟伟', subject: '数学', classes: [11], cost: 4, vicePrincipal: true, avatar: '孟',
+      minRound: 6,
       tagline: '副校长 · 数学老师 · 11班',
       hp: 1120, atk: 86, armor: 48, mr: 40, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 85,
       passive: { name: '副校长', desc: '只要陈孟伟上阵，全体友方技能伤害与法术强度提升 14%。' },
       skill: {
-        name: '函数风暴', kind: 'aoe', color: SUBJECTS['数学'].color,
-        desc: '在敌人最密集处引爆函数风暴，对周围 2 格内的敌人造成 {dmg} 点魔法伤害，并眩晕 {dur} 秒。',
-        scale: { dmg: [340, 520, 800], dur: [1.5, 1.6, 1.8] }
+        name: '因材施教', kind: 'single', color: SUBJECTS['数学'].color,
+        desc: '对当前目标造成 {dmg} 点魔法伤害，并使其攻击力降低 {pct}%、沉默 {dur} 秒；同时为生命最低的友方附加 {shield} 点护盾，持续 4 秒。',
+        scale: { dmg: [360, 560, 840], pct: [30, 35, 42], dur: [2, 2.4, 2.8], shield: [160, 250, 380] }
       }
     },
     panyaping: {
@@ -198,8 +210,8 @@
       }
     },
     dingjiyang: {
-      id: 'dingjiyang', name: '丁激扬', subject: '化学', classes: [11, 12], cost: 3, leader: true, avatar: '扬',
-      tagline: '化学学科组长 · 11班 · 12班',
+      id: 'dingjiyang', name: '丁激扬', subject: '化学', classes: [11, 12], headTeacher: 11, cost: 4, leader: true, avatar: '扬',
+      tagline: '化学学科组长 · 11班班主任 · 12班',
       hp: 720, atk: 58, armor: 30, mr: 31, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 80,
       skill: {
         name: '氧化还原', kind: 'aoe', color: SUBJECTS['化学'].color,
@@ -217,6 +229,16 @@
         scale: { pct: [270, 295, 340], dur: [1.6, 1.7, 1.9] }
       }
     },
+    liuyiming: {
+      id: 'liuyiming', name: '刘一鸣', subject: '物理', classes: [8, 9], cost: 1, avatar: '鸣',
+      tagline: '8班 · 9班',
+      hp: 620, atk: 54, armor: 25, mr: 27, atkInterval: 0.96, range: 1, moveInterval: 0.42, maxMana: 75,
+      skill: {
+        name: '兰花指', kind: 'single', color: SUBJECTS['物理'].color,
+        desc: '对生命最低的敌人轻轻一弹，造成 {pct}% 攻击力的物理伤害，并使其攻击力降低 {down}%，持续 {dur} 秒。',
+        scale: { pct: [230, 255, 300], down: [22, 27, 32], dur: [3, 3.5, 4] }
+      }
+    },
     zhangmingzhe: {
       id: 'zhangmingzhe', name: '张明哲', subject: '物理', classes: [11, 12], cost: 1, avatar: '哲',
       tagline: '11班 · 12班',
@@ -229,6 +251,7 @@
     },
     zhangdie: {
       id: 'zhangdie', name: '张蝶', subject: '化学', classes: [13, 10], director: true, cost: 4, avatar: '蝶',
+      minRound: 6,
       tagline: '年级主任 · 化学老师 · 13班 · 10班',
       hp: 1120, atk: 88, armor: 49, mr: 38, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 80,
       passive: { name: '年级主任', desc: '只要张蝶上阵，全体友方攻击力与法术强度提升 14%。' },
@@ -240,6 +263,7 @@
     },
     wangjuncheng: {
       id: 'wangjuncheng', name: '王俊成', subject: '管理', classes: [], cost: 5, principal: true, avatar: '成',
+      minRound: 8,
       tagline: '校长 · 自动加入人数最多的班级',
       hp: 1280, atk: 98, armor: 54, mr: 44, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 70,
       executePct: [20, 23, 26],
@@ -252,7 +276,7 @@
     }
   };
 
-  const HERO_ORDER = ['gaoju', 'gexiaofeng', 'yeqing', 'limeng', 'biandongyan', 'wangwentao', 'huzimo', 'tanyong', 'chenmengwei', 'liuzhipeng', 'zouwen', 'shaoxinning', 'panyaping', 'dingjiyang', 'zhangdie', 'linyong', 'zhangmingzhe', 'wangjuncheng'];
+  const HERO_ORDER = ['gaoju', 'gexiaofeng', 'yeqing', 'limeng', 'biandongyan', 'wangwentao', 'huzimo', 'tanyong', 'fandenglin', 'chenmengwei', 'liuzhipeng', 'zouwen', 'shaoxinning', 'panyaping', 'dingjiyang', 'zhangdie', 'linyong', 'liuyiming', 'zhangmingzhe', 'wangjuncheng'];
   const ZHANGDIE_PASSIVE = { atkPct: 14, apPct: 14 };
   const CHEN_PASSIVE = { skillPct: 14, apPct: 14 };
 
@@ -347,19 +371,41 @@
       tiers: [{ name: '活力班', desc: '6班老师 最大生命 +15%，攻击力 +15%，受到伤害 -5%', cls: { hpPct: 15, atkPct: 15, dmgReducePct: 5 } }]
     },
     {
-      id: 'special_viceprincipal', kind: 'special', key: 'viceprincipal', name: '副校长', icon: '副', color: '#7dd3fc',
-      thresholds: [1],
-      tiers: [{ name: '协助管理', desc: '友方全体最终伤害 +10%，最大生命 +12%，受到伤害 -5%', team: { finalPct: 10, hpPct: 12, dmgReducePct: 5 } }]
+      id: 'class_9', kind: 'class', cls: 9, name: '9班', icon: '09', color: '#60a5fa',
+      thresholds: [2, 3],
+      tiers: [
+        { name: '9班·笃行', desc: '9班老师 法术强度 +12%，最终伤害 +3%', cls: { apPct: 12, finalPct: 3 } },
+        { name: '9班·致远', desc: '9班老师 法术强度 +24%，技能伤害 +10%，最终伤害 +6%', cls: { apPct: 24, skillPct: 10, finalPct: 6 } }
+      ]
     },
     {
-      id: 'special_director', kind: 'special', key: 'director', name: '年级主任', icon: '主', color: '#ffd166',
-      thresholds: [1],
-      tiers: [{ name: '统筹全局', desc: '友方全体最终伤害 +10%，最大生命 +12%，受到伤害 -5%', team: { finalPct: 10, hpPct: 12, dmgReducePct: 5 } }]
+      id: 'class_8', kind: 'class', cls: 8, name: '8班', icon: '08', color: '#a78bfa',
+      thresholds: [2],
+      tiers: [
+        { name: '8班·求索', desc: '8班老师 最大生命 +15%，攻击力 +12%', cls: { hpPct: 15, atkPct: 12 } }
+      ]
     },
     {
-      id: 'special_principal', kind: 'special', key: 'principal', name: '校长', icon: '校', color: '#ffdf7e',
+      id: 'special_management', kind: 'special', key: 'management', name: '管理层', icon: '管', color: '#ffd166',
+      thresholds: [2, 3],
+      tiers: [
+        { name: '中层管理', desc: '友方全体最终伤害 +8%，最大生命 +10%，受到伤害 -5%', team: { finalPct: 8, hpPct: 10, dmgReducePct: 5 } },
+        { name: '铁三角', desc: '友方全体最终伤害 +12%，最大生命 +15%，受到伤害 -8%，每秒回复 1.5% 最大生命', team: { finalPct: 12, hpPct: 15, dmgReducePct: 8, regenPct: 1.5 } }
+      ]
+    },
+    {
+      id: 'special_clone', kind: 'special', key: 'clone', name: '克隆', icon: '克', color: '#c084fc',
       thresholds: [1],
-      tiers: [{ name: '掌舵领航', desc: '友方全体最终伤害 +12%，最大生命 +15%，受到伤害 -8%，每秒回复 1.5% 最大生命', team: { finalPct: 12, hpPct: 15, dmgReducePct: 8, regenPct: 1.5 } }]
+      tiers: [
+        { name: '单克隆', desc: '战斗开始时，克隆 1 名来自已成型「六人班羁绊」的老师，生命/攻击/法强等数值为原老师的 25%', cloneCount: 1, clonePct: 25 }
+      ]
+    },
+    {
+      id: 'special_steal', kind: 'special', key: 'steal', name: '偷钱', icon: '偷', color: '#f472b6',
+      thresholds: [1],
+      tiers: [
+        { name: '顺手牵羊', desc: '每回合结算时从对手处偷取 1 金币', stealGold: 1 }
+      ]
     },
     {
       id: 'class_headteacher', kind: 'special', key: 'headteacher', name: '班主任', icon: '班', color: '#ffb86b',
@@ -385,6 +431,19 @@
       if (typeof src[k] === 'number') dst[k] += src[k];
     }
     return dst;
+  }
+
+  function scaleMods(src, factor) {
+    const dst = emptyMods();
+    if (!src) return dst;
+    for (const k of Object.keys(dst)) if (typeof src[k] === 'number') dst[k] = src[k] * factor;
+    return dst;
+  }
+
+  function boostDesc(desc, factor) {
+    return String(desc).replace(/(\d+(?:\.\d+)?)/g, function (m) {
+      return String(Math.round(Number(m) * factor * 100) / 100);
+    });
   }
 
   function getBook(bookId) {
@@ -422,13 +481,25 @@
     return pc == null ? [] : [pc];
   }
 
+  function sixBondCount(heroes) {
+    let n = 0;
+    for (const t of TRAITS) {
+      if (t.kind === 'class' && t.thresholds.indexOf(6) >= 0) {
+        const c = heroes.filter((h) => effectiveClassesFor(h, heroes).indexOf(t.cls) >= 0).length;
+        if (c >= 6) n++;
+      }
+    }
+    return n;
+  }
+
   function traitCount(trait, heroes) {
     if (trait.kind === 'subject') return heroes.filter((h) => h.subject === trait.subject).length;
     if (trait.kind === 'class') return heroes.filter((h) => effectiveClassesFor(h, heroes).indexOf(trait.cls) >= 0).length;
-    if (trait.kind === 'special' && trait.key === 'director') return heroes.filter((h) => h.director).length;
-    if (trait.kind === 'special' && trait.key === 'viceprincipal') return heroes.filter((h) => h.vicePrincipal).length;
-    if (trait.kind === 'special' && trait.key === 'principal') return heroes.filter((h) => h.principal).length;
-    if (trait.kind === 'special' && trait.key === 'headteacher') return heroes.filter((h) => h.headTeacher).length;
+    if (trait.kind === 'special') {
+      if (trait.key === 'management') return heroes.filter((h) => h.director || h.vicePrincipal || h.principal).length;
+      if (trait.key === 'headteacher') return heroes.filter((h) => h.headTeacher).length;
+      if (trait.key === 'clone' || trait.key === 'steal') return sixBondCount(heroes);
+    }
     return 0;
   }
 
@@ -442,8 +513,20 @@
     const heroes = [];
     for (const id of uniq) if (HEROES[id]) heroes.push(HEROES[id]);
     const principalClass = heroes.some((h) => h.principal) ? majorityClass(heroes) : null;
+    const sixBonds = sixBondCount(heroes);
 
     const traits = TRAITS.map((t) => {
+      let effectiveTiers = t.tiers;
+      let leaderBoost = false;
+      if (t.kind === 'subject' && heroes.some((h) => h.subject === t.subject && h.leader)) {
+        leaderBoost = true;
+        effectiveTiers = t.tiers.map(function (tier) {
+          const nt = Object.assign({}, tier);
+          nt.desc = boostDesc(tier.desc, 1.25);
+          if (tier.team) nt.team = scaleMods(tier.team, 1.25);
+          return nt;
+        });
+      }
       const count = traitCount(t, heroes);
       let active = -1;
       for (let i = 0; i < t.thresholds.length; i++) if (count >= t.thresholds[i]) active = i;
@@ -451,13 +534,16 @@
       return Object.assign({}, t, {
         count,
         active,
-        tier: active >= 0 ? t.tiers[active] : null,
-        nextThreshold
+        tiers: effectiveTiers,
+        tier: active >= 0 ? effectiveTiers[active] : null,
+        nextThreshold,
+        leaderBoost
       });
     });
 
     const teamMods = emptyMods();
     const classMods = {};
+    let cloneCount = 0, clonePct = 0, stealGold = 0;
     for (const tr of traits) {
       if (tr.active < 0) continue;
       if (tr.kind === 'class') {
@@ -466,14 +552,16 @@
       } else {
         addMods(teamMods, tr.tier.team);
       }
+      if (tr.kind === 'special' && tr.key === 'clone') { cloneCount = tr.tier.cloneCount || 0; clonePct = tr.tier.clonePct || 0; }
+      if (tr.kind === 'special' && tr.key === 'steal') stealGold = tr.tier.stealGold || 0;
     }
-    // 张蝶的专属被动（与「年级主任」羁绊叠加）
+    // 张蝶的专属被动（与「管理层」羁绊叠加）
     const directorPassive = uniq.has('zhangdie');
     if (directorPassive) {
       teamMods.atkPct += ZHANGDIE_PASSIVE.atkPct;
       teamMods.apPct += ZHANGDIE_PASSIVE.apPct;
     }
-    // 陈孟伟的专属被动（与「副校长」羁绊叠加，整体强度对标张蝶）
+    // 陈孟伟的专属被动（与「管理层」羁绊叠加）
     const vicePrincipalPassive = uniq.has('chenmengwei');
     if (vicePrincipalPassive) {
       teamMods.skillPct += CHEN_PASSIVE.skillPct;
@@ -489,6 +577,10 @@
       vicePrincipalPassive,
       principalPassive,
       principalClass,
+      sixBonds,
+      cloneCount,
+      clonePct,
+      stealGold,
       goldPerRound: teamMods.goldPerRound
     };
   }
@@ -562,13 +654,18 @@
     return { 1: odds[1], 2: odds[2], 3: odds[3], 4: odds[4], 5: odds[5] };
   }
 
-  function rollShop(level, rng) {
+  function rollShop(level, rng, round) {
+    // 兼容旧调用 rollShop(level, round)：第 2 个参数为数字时视为回合
+    if (typeof rng === 'number' && round === undefined) { round = rng; rng = Math.random; }
     rng = rng || Math.random;
+    const curRound = round == null ? 99 : round;
     const odds = getShopOdds(level);
     const pools = { 1: [], 2: [], 3: [], 4: [], 5: [] };
     for (const id of HERO_ORDER) {
-      const cost = HEROES[id].cost;
-      if (pools[cost]) pools[cost].push(id);
+      const hero = HEROES[id];
+      if (!hero) continue;
+      if (curRound < (hero.minRound || 1)) continue;
+      if (pools[hero.cost]) pools[hero.cost].push(id);
     }
     const shop = [];
     for (let i = 0; i < 5; i++) {
@@ -642,6 +739,7 @@
   function combineUnits(units) {
     let list = cloneUnits(units);
     let upgraded = false;
+    const removedBooks = [];
     let changed = true;
     while (changed) {
       changed = false;
@@ -658,6 +756,7 @@
           const onBench = arr.filter((u) => u.zone === 'bench').sort((a, b) => a.pos[0] - b.pos[0]);
           const survivor = onBoard[0] || onBench[0];
           const others = arr.filter((u) => u !== survivor).slice(0, 2);
+          for (const o of others) if (o.bookId) removedBooks.push(o.bookId);
           list = list.filter((u) => others.indexOf(u) < 0);
           survivor.star = star + 1;
           upgraded = true;
@@ -667,7 +766,7 @@
         if (changed) break;
       }
     }
-    return { units: list, upgraded };
+    return { units: list, upgraded, removedBooks };
   }
 
   /**
@@ -702,7 +801,7 @@
     if (bench.length > BENCH_SIZE || list.filter((u) => u.zone === 'board').length > level) {
       return { ok: false, reason: '备战席已满' };
     }
-    return { ok: true, units: list, upgraded: combined.upgraded };
+    return { ok: true, units: list, upgraded: combined.upgraded, removedBooks: combined.removedBooks || [] };
   }
 
   /** 用于 UI 的“再买一张会升星吗？”判断 */
@@ -774,12 +873,11 @@
   /**
    * 生成某一方（side: 0=玩家0，1=玩家1）的战斗单位。
    * boardUnits 为该玩家棋盘上的单位（pos = [ownRow, col]，ownRow 0 为后排，3 为前排）。
-   * 自动应用学科/班级/年级主任羁绊与张蝶被动。
+   * 自动应用羁绊、专属被动与每位老师各自穿戴的书籍；克隆羁绊会复制量化身。
    */
   function buildTeamForBattle(boardUnits, side, books) {
     const synergy = computeSynergy(boardUnits);
     const teamMods = synergy.teamMods;
-    const bookMods = computeBookMods(books || []);
     // 王俊成等“动态班级”老师需要根据上阵英雄确定有效班级
     const boardHeroes = [];
     const seenHero = new Set();
@@ -793,7 +891,8 @@
       const base = baseStatsAtStar(u.heroId, u.star);
       const total = emptyMods();
       addMods(total, teamMods);
-      addMods(total, bookMods);
+      const book = u.bookId ? getBook(u.bookId) : null;
+      if (book && book.team) addMods(total, book.team);
       for (const c of effectiveClassesFor(hero, boardHeroes)) if (synergy.classMods[c]) addMods(total, synergy.classMods[c]);
       const maxHp = Math.max(1, Math.round(base.hp * (1 + total.hpPct / 100)));
       const atk = Math.max(1, Math.round(base.atk * (1 + total.atkPct / 100)));
@@ -813,12 +912,69 @@
         dmgReduce: Math.min(60, total.dmgReducePct) / 100,
         regenPct: Math.max(0, total.regenPct),
         executePct: hero.executePct ? hero.executePct[si] : 0,
+        bookId: u.bookId || null,
+        revivePct: book && book.revivePct ? book.revivePct : 0,
+        revived: false,
+        isClone: false,
         shield: 0, shieldUntil: 0, stunUntil: 0, silenceUntil: 0,
         atkDownPct: 0, atkDownUntil: 0, asDownPct: 0, asDownUntil: 0, asUpPct: 0, asUpUntil: 0,
         atkCd: 0, moveCd: 0, alive: true,
-        meta: { uid, side, heroId: u.heroId, star: u.star, name: hero.name, subject: hero.subject, tagline: hero.tagline }
+        meta: { uid, side, heroId: u.heroId, star: u.star, name: hero.name, subject: hero.subject, tagline: hero.tagline, isClone: false }
       };
       list.push(unit);
+    }
+
+    // 克隆羁绊：从“已成型六人班羁绊”的老师中挑战力最高的 N 位，各生成一个量化身
+    if (synergy.cloneCount > 0) {
+      const sixClasses = synergy.traits
+        .filter((tr) => tr.kind === 'class' && tr.count >= 6 && tr.thresholds.indexOf(6) >= 0)
+        .map((tr) => tr.cls);
+      const eligible = (boardUnits || []).filter((u) => {
+        const hero = HEROES[u.heroId];
+        if (!hero) return false;
+        return effectiveClassesFor(hero, boardHeroes).some((c) => sixClasses.indexOf(c) >= 0);
+      });
+      eligible.sort((a, b) => (unitPower(b) - unitPower(a)) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0));
+      const occ = new Set(list.map((u) => u.r + ',' + u.c));
+      const sideRows = side === 0 ? [4, 5, 6, 7] : [0, 1, 2, 3];
+      const scale = (synergy.clonePct || 0) / 100;
+      const n = Math.min(synergy.cloneCount, eligible.length);
+      for (let i = 0; i < n; i++) {
+        const src = list.find((x) => x.ownerUid === eligible[i].uid);
+        if (!src) continue;
+        const candidates = [];
+        for (const rr of sideRows) for (let cc = 0; cc < BOARD_COLS; cc++) {
+          if (!occ.has(rr + ',' + cc)) candidates.push({ r: rr, c: cc });
+        }
+        if (!candidates.length) break;
+        candidates.sort((a, b) => (cheb(a, src) - cheb(b, src)) || (a.r - b.r) || (a.c - b.c));
+        const cell = candidates[0];
+        occ.add(cell.r + ',' + cell.c);
+        const uid = (side === 0 ? 'A' : 'B') + 'clone' + i + '_' + eligible[i].uid;
+        const chosenHero = HEROES[src.heroId];
+        const clone = {
+          uid, ownerUid: null, side, cloneOf: src.uid, isClone: true, heroId: src.heroId, star: src.star,
+          name: src.name, subject: src.subject, tagline: src.tagline,
+          r: cell.r, c: cell.c,
+          hp: Math.max(1, Math.round(src.maxHp * scale)), maxHp: Math.max(1, Math.round(src.maxHp * scale)),
+          atk: Math.max(1, Math.round(src.atk * scale)),
+          armor: Math.round(src.armor * scale), mr: Math.round(src.mr * scale), range: src.range,
+          atkIntervalBase: src.atkIntervalBase, asMult: src.asMult,
+          moveInterval: src.moveInterval, maxMana: src.maxMana, mana: 0,
+          ap: 1 + (src.ap - 1) * scale,
+          skillMult: 1 + (src.skillMult - 1) * scale,
+          finalMult: 1 + (src.finalMult - 1) * scale,
+          dmgReduce: src.dmgReduce,
+          regenPct: src.regenPct,
+          executePct: src.executePct,
+          bookId: null, revivePct: 0, revived: false,
+          shield: 0, shieldUntil: 0, stunUntil: 0, silenceUntil: 0,
+          atkDownPct: 0, atkDownUntil: 0, asDownPct: 0, asDownUntil: 0, asUpPct: 0, asUpUntil: 0,
+          atkCd: 0, moveCd: 0, alive: true,
+          meta: { uid, side, heroId: src.heroId, star: src.star, name: chosenHero.name, subject: chosenHero.subject, tagline: chosenHero.tagline, isClone: true }
+        };
+        list.push(clone);
+      }
     }
     return list;
   }
@@ -867,7 +1023,7 @@
       const winner = a0 > 0 ? 0 : (a1 > 0 ? 1 : null);
       return {
         seed, round, durationMs: 800, frames, events, meta, winner, timedOut: false,
-        survivors: units.filter((u) => u.alive).map((u) => ({ side: u.side, uid: u.uid, heroId: u.heroId, star: u.star }))
+        survivors: units.filter((u) => u.alive).map((u) => ({ side: u.side, uid: u.uid, heroId: u.heroId, star: u.star, clone: !!u.isClone }))
       };
     }
 
@@ -915,6 +1071,22 @@
       emit({ type: 'status', uid: target.uid, r: target.r, c: target.c, text });
     }
 
+    function finishDeath(target, executed) {
+      target.hp = 0;
+      if (target.revivePct > 0 && !target.revived) {
+        target.revived = true;
+        target.alive = true;
+        target.shield = 0;
+        target.hp = Math.max(1, Math.round(target.maxHp * target.revivePct / 100));
+        emit({ type: 'revive', uid: target.uid, r: target.r, c: target.c, hp: target.hp, pct: target.revivePct });
+        return false;
+      }
+      target.alive = false;
+      target.shield = 0;
+      emit({ type: 'death', uid: target.uid, r: target.r, c: target.c, executed: !!executed });
+      return true;
+    }
+
     function applyDamage(source, target, amount, dtype, time) {
       if (!target.alive || amount <= 0) return 0;
       amount = Math.max(1, Math.round(amount * (1 - (target.dmgReduce || 0))));
@@ -929,10 +1101,7 @@
       const actual = (hpBefore - target.hp) + (amount - remaining);
       emit({ type: 'dmg', uid: target.uid, r: target.r, c: target.c, amt: actual || amount, dtype });
       if (target.hp <= 0) {
-        target.hp = 0;
-        target.alive = false;
-        target.shield = 0;
-        emit({ type: 'death', uid: target.uid, r: target.r, c: target.c });
+        finishDeath(target, false);
       } else {
         target.mana = Math.min(target.maxMana, target.mana + 6);
       }
@@ -947,10 +1116,7 @@
       if (target.hp > target.maxHp * pct / 100 + 1e-9) return false;
       const amt = Math.round(target.hp + (target.shield || 0));
       emit({ type: 'execute', src: attacker.uid, uid: target.uid, r: target.r, c: target.c, pct, amt });
-      target.hp = 0;
-      target.alive = false;
-      target.shield = 0;
-      emit({ type: 'death', uid: target.uid, r: target.r, c: target.c, executed: true });
+      finishDeath(target, true);
       return true;
     }
 
@@ -1230,6 +1396,18 @@
           }
           break;
         }
+        case 'liuyiming': {
+          const target = enemies.filter((e) => e.alive).sort((a, b) => (a.hp - b.hp) || (cheb(a, caster) - cheb(b, caster)) || (a.uid < b.uid ? -1 : 1))[0];
+          if (!target) return false;
+          emitSkill('single', { targets: [posOf(target)] });
+          physicalDamage(caster, target, effectiveAtk(caster, time) * val('pct') / 100, time);
+          if (target.alive) {
+            target.atkDownPct = Math.max(time < target.atkDownUntil ? target.atkDownPct : 0, val('down'));
+            target.atkDownUntil = time + val('dur');
+            emitStatus(target, '攻击降低');
+          }
+          break;
+        }
         case 'zhangmingzhe': {
           const chain = [];
           const first = nearestEnemy(caster);
@@ -1251,25 +1429,41 @@
           }
           break;
         }
-        case 'chenmengwei': {
-          let best = null, bestCount = -1, bestDist = Infinity;
-          for (const e of enemies) {
-            let count = 0;
-            for (const o of enemies) if (cheb(e, o) <= 2) count++;
-            const d = cheb(e, caster);
-            if (count > bestCount || (count === bestCount && d < bestDist)) { best = e; bestCount = count; bestDist = d; }
-          }
-          if (!best) return false;
-          const center = { r: best.r, c: best.c };
-          const victims = enemies.filter((e) => cheb(center, e) <= 2);
-          emitSkill('aoe', { center: posOf(center), radius: 2, targets: victims.map(posOf) });
-          for (const t of victims) {
+        case 'fandenglin': {
+          const picks = enemies.slice().sort((a, b) => (cheb(a, caster) - cheb(b, caster)) || (a.hp - b.hp) || (a.uid < b.uid ? -1 : 1)).slice(0, Math.min(val('hits'), enemies.length));
+          emitSkill('multi', { targets: picks.map(posOf) });
+          for (const t of picks) {
             if (!t.alive) continue;
             magicDamage(caster, t, val('dmg'), time);
             if (t.alive) {
-              t.stunUntil = Math.max(t.stunUntil, time + val('dur'));
-              emitStatus(t, '眩晕');
+              t.asDownPct = Math.max(time < t.asDownUntil ? t.asDownPct : 0, val('asDown'));
+              t.asDownUntil = time + val('dur');
+              emitStatus(t, '攻速降低');
             }
+          }
+          break;
+        }
+        case 'chenmengwei': {
+          // 因材施教：单体高伤 + 攻击降低 + 沉默 + 为残血友方加护盾
+          const target = nearestEnemy(caster);
+          if (!target) return false;
+          emitSkill('single', { targets: [posOf(target)] });
+          magicDamage(caster, target, val('dmg'), time);
+          if (target.alive) {
+            target.atkDownPct = Math.max(time < target.atkDownUntil ? target.atkDownPct : 0, val('pct'));
+            target.atkDownUntil = time + 4;
+            target.silenceUntil = Math.max(target.silenceUntil, time + val('dur'));
+            emitStatus(target, '攻击降低');
+            emitStatus(target, '沉默');
+          }
+          const allies = alliesOf(caster).slice().sort((a, b) => (a.hp / a.maxHp - b.hp / b.maxHp) || (a.uid < b.uid ? -1 : 1));
+          const ally = allies[0];
+          if (ally) {
+            const shieldAmt = Math.round(val('shield') * caster.ap * caster.skillMult);
+            ally.shield = Math.max(ally.shield || 0, shieldAmt);
+            ally.shieldUntil = time + 4;
+            emit({ type: 'shield', uid: ally.uid, r: ally.r, c: ally.c, amt: shieldAmt });
+            emitStatus(ally, '护盾');
           }
           break;
         }
@@ -1391,7 +1585,7 @@
       seed, round,
       durationMs: Math.max(800, endTick * TICK_MS),
       frames, events, meta, winner, timedOut,
-      survivors: units.filter((u) => u.alive).map((u) => ({ side: u.side, uid: u.uid, heroId: u.heroId, star: u.star }))
+      survivors: units.filter((u) => u.alive).map((u) => ({ side: u.side, uid: u.uid, heroId: u.heroId, star: u.star, clone: !!u.isClone }))
     };
   }
 
@@ -1411,7 +1605,7 @@
     getHero, getTrait, getBook, skillText, baseStatsAtStar, xpNeeded, gainXp, streakBonus, calcIncome,
     getShopOdds, rollShop, sellValue,
     // 羁绊 / 装备
-    computeSynergy, effectiveClassesFor, majorityClass, computeBookMods,
+    computeSynergy, effectiveClassesFor, majorityClass, sixBondCount, computeBookMods,
     // 单位/布阵
     cloneUnits, boardUnitsOf, benchUnitsOf, findUnit, unitPower, combineUnits, acquireUnit, wouldUpgrade,
     autoArrange, fillBoard,

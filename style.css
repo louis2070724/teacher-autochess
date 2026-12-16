@@ -796,3 +796,17 @@ button.unit:hover { transform: translateY(-1px); border-color: var(--c); }
   .book-card { padding: 8px; }
   .book-desc { font-size: 10.5px; }
 }
+
+/* ---------- 单体书籍装备 / 克隆 / 时空逆转 ---------- */
+.unit .u-book { position: absolute; top: 11px; right: 2px; font-size: 8px; line-height: 1; padding: 1px 3px; border-radius: 4px; color: #22160a; background: var(--gold); font-weight: 900; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.unit.bench .u-book { top: 2px; }
+.detail-book-box { display: flex; flex-direction: column; gap: 7px; padding: 9px; border: 1px solid rgba(241,201,107,.25); border-radius: 10px; background: rgba(241,201,107,.05); }
+.book-slot { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 11.5px; }
+.book-slot .btn { margin-left: auto; }
+.book-on { color: #ffe6b0; font-weight: 800; }
+.book-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.book-pick { font-size: 10.5px; padding: 4px 7px; }
+.float-pop.revive { color: #ffe89a; font-size: 15px; font-weight: 900; text-shadow: 0 0 12px rgba(255, 220, 120, .9), 0 2px 0 #2a1800; }
+.battle-token.clone .bt-name { color: #e2c8ff; }
+.battle-token.clone { filter: saturate(1.15); }
+.battle-token.clone::after { content: '分身'; position: absolute; top: -10px; right: -4px; font-size: 8px; padding: 1px 4px; border-radius: 5px; background: rgba(192,132,252,.9); color: #1a0b2e; font-weight: 800; }
