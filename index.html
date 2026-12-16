@@ -60,7 +60,7 @@
               <li><b>买老师</b>：点击商店里的长方形卡片购买（显示姓名、班级、学科与技能）；战斗中也能买卡、卖卡。可以锁定商店，把本轮 5 张卡保留到下一回合，解锁后才会免费换新一批。</li>
               <li><b>上阵与升星</b>：等级越高可上阵老师越多；3 张同名同星老师自动合成升星。</li>
               <li><b>羁绊与学科</b>：上阵不同老师凑齐同学科 / 同班级人数触发羁绊（同名只算 1 人），例如减伤、增伤、回血；11/12/13/10 班可凑齐六人班并解锁克隆 / 偷钱羁绊；张蝶、陈孟伟、王俊成组成管理层；班主任羁绊每回合额外 +2 / +4 金币，校长会加入人数最多的班级。</li>
-              <li><b>藏书阁</b>：用金币购买学科书籍（每本 2 金币、最多 6 本），点击己方老师在详情面板中穿戴，每位老师限 1 本；准备和战斗中都可购买与穿脱。</li>
+              <li><b>藏书阁</b>：用金币购买学科书籍（每本 2 金币、最多 6 本），点击己方老师在详情面板中穿戴，每位老师最多穿戴 2 本；准备和战斗中都可购买与穿脱。</li>
               <li><b>自动战斗</b>：双方准备完成（或倒计时结束）后自动开战，败方按对方存活老师扣血。</li>
               <li><b>获胜</b>：对手生命归零，或第 18 回合结束后生命更高者获胜。</li>
             </ol>
@@ -134,6 +134,7 @@
       <div class="game-toolbar">
         <span class="muted" id="synergySummary"></span>
         <div class="toolbar-right">
+          <button class="btn small ghost" data-action="openTutorial">📖 新手教程</button>
           <button class="btn small ghost" data-action="toggleHelp">规则</button>
           <button class="btn small ghost" data-action="leaveRoom">离开</button>
         </div>
@@ -159,6 +160,7 @@
               <div class="battle-hud" id="battleHud"></div>
               <button class="btn small ghost battle-skip" id="battleSkipBtn" data-action="skipBattle">跳过动画 ▸</button>
             </div>
+            <div id="battleEndBanner" class="battle-end-banner hidden"></div>
           </div>
           <div class="bench-wrap">
             <div class="bench-head">
@@ -170,6 +172,10 @@
         </main>
 
         <aside class="panel right-panel">
+          <div class="stats-box">
+            <div class="stats-head"><span id="statsTitle">我方统计</span><span class="stats-note">点表头排序</span></div>
+            <div id="statsPanel" class="stats-panel"></div>
+          </div>
           <div class="panel-title">老师详情</div>
           <div id="detailPanel" class="detail-panel"></div>
           <div class="book-shelf-head"><span>藏书</span><span class="muted" id="bookCount">0/6</span></div>
@@ -214,7 +220,7 @@
               <li>每回合基础金币 8；利息每 10 金币 +1（最多 +5）；达到 2 连胜及以上时每回合额外 +2。班主任羁绊每回合再额外 +2 / +4 金币。上一回合落败的一方下回合获得 1 次免费刷新。</li>
               <li>费用：校长王俊成 5 费；张蝶、陈孟伟、丁激扬 4 费；葛晓峰、邹闻、林勇、潘亚萍（学科组长）3 费；高菊、李萌、王文涛、胡子墨、谭勇（班主任）2 费；其余 1 费。高费卡只在高等级商店出现，且部分老师要等到第 6 / 8 回合才会进入卡池；学科组长与同科老师一起上阵时，该学科羁绊效果 +25%。</li>
               <li>六人班：11、12、13、10 班拥有 2 / 4 / 6 三档班级羁绊。每凑齐一个 6 人班，就会触发「克隆」或「偷钱」羁绊（克隆会复制该班老师参战，偷钱每回合从对手处获得金币）。</li>
-              <li>藏书阁：点商店下方「藏书阁」用金币购买学科书籍，每本 2 金币、最多 6 本（未穿戴 + 已穿戴合计）。关闭藏书阁后点击己方老师，在详情面板中穿戴或更换；每位老师只能穿戴 1 本，卸下/出售后书籍回到藏书阁。战斗中也能购买与穿脱。</li>
+              <li>藏书阁：点商店下方「藏书阁」用金币购买学科书籍，每本 2 金币、最多 6 本（未穿戴 + 已穿戴合计）。关闭藏书阁后点击己方老师，在详情面板中穿戴或更换；每位老师最多穿戴 2 本，同一本书可给不同老师各穿一本，卸下/出售后书籍回到藏书阁。战斗中也能购买与穿脱。</li>
               <li>管理层（2 / 3 人）：张蝶（年级主任）、陈孟伟（副校长）、王俊成（校长）一起上阵可触发强力团队羁绊。张蝶、陈孟伟、王俊成的个人被动仍各自生效。</li>
               <li>安装到桌面：Chrome / Edge 打开固定网址后，点首页「安装到桌面」或地址栏的安装图标；iPhone / iPad 用 Safari 打开，点分享 → 添加到主屏幕。安装后从桌面图标直接进入，不需要下载脚本。</li>
             </ul>
@@ -242,8 +248,24 @@
           <h2>📚 藏书阁</h2>
           <button class="icon-btn" data-action="closeBooks">×</button>
         </div>
-        <p class="tiny-note">每本 2 金币，购买后放入藏书阁；关闭本窗口，点击己方老师即可穿戴。每位老师限 1 本，最多持有 6 本（已穿戴的也计入）；准备阶段和战斗中均可购买。</p>
+        <p class="tiny-note">每本 2 金币，购买后放入藏书阁；关闭本窗口，点击己方老师即可穿戴。每位老师最多穿戴 2 本，最多持有 6 本（已穿戴的也计入）；准备阶段和战斗中均可购买。</p>
         <div id="bookShop" class="book-shop"></div>
+      </div>
+    </div>
+
+    <!-- 新手教程 -->
+    <div id="tutorialModal" class="overlay hidden">
+      <div class="modal tutorial-modal">
+        <div class="modal-head">
+          <h2>新手教程</h2>
+          <button class="icon-btn" data-action="closeTutorial">×</button>
+        </div>
+        <div id="tutorialBody" class="tutorial-body"></div>
+        <div class="tutorial-nav">
+          <button class="btn small ghost" id="tutorialPrevBtn" data-action="tutorialPrev">上一步</button>
+          <span id="tutorialStepLabel" class="tiny-note"></span>
+          <button class="btn small primary" id="tutorialNextBtn" data-action="tutorialNext">下一步 ▸</button>
+        </div>
       </div>
     </div>
 

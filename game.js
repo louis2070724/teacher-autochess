@@ -18,7 +18,7 @@
     [1, '晕', ''], [2, '默', 'b2'], [4, '弱', 'b4'], [8, '慢', 'b8'], [16, '快', 'b16'], [32, '盾', 'b32']
   ];
   const SCREEN_IDS = ['home', 'lobby', 'game'];
-  const MODAL_IDS = ['helpModal', 'heroModal', 'bookModal'];
+  const MODAL_IDS = ['helpModal', 'heroModal', 'bookModal', 'tutorialModal'];
 
   // ---------- 运行状态 ----------
   let ws = null;
@@ -43,6 +43,9 @@
   let battle = null;
   let lastIncomeKey = '';
   let deferredInstallPrompt = null;
+  let battleEndTimer = 0;
+  let tutorialStep = 0;
+  let statsSort = { key: 'dmgDealt', dir: 'desc' };
 
   // =========================================================
   // 工具函数
@@ -76,11 +79,11 @@
     if (cost === 1) return ' cost1';
     return '';
   }
-  // 已占用的藏书 = 藏书阁里未穿戴的 + 已经穿戴在老师身上的
+  // 已占用的藏书 = 藏书阁里未穿戴的 + 已经穿戴在老师身上的（每位老师最多 2 本）
   function ownedBookCount(you) {
     if (!you) return 0;
     let n = (you.books || []).length;
-    for (const u of (you.units || [])) if (u.bookId) n += 1;
+    for (const u of (you.units || [])) n += E.unitBookIds(u).length;
     return n;
   }
   // 改名/角色标记与羁绊提示共用的学科组长说明
@@ -537,6 +540,7 @@
       case 'lobby': onLobby(msg); break;
       case 'state': onState(msg); break;
       case 'battle': onBattle(msg); break;
+      case 'battleEnd': onBattleEnd(msg); break;
       case 'gameover': onGameover(msg); break;
       case 'toast': toast(msg.text || ''); break;
       case 'error': onError(msg); break;
@@ -583,7 +587,8 @@
 
   function hardResetToHome(extraToast) {
     clearSession();
-    closeBattle();
+    clearBattle();
+    hideBattleEndBanner();
     gameState = null;
     lobbyData = null;
     gameoverData = null;
@@ -702,12 +707,13 @@
   }
 
   function leaveCurrent(skipConfirm) {
-    if (!skipConfirm && currentScreen === 'game' && !window.confirm('确定要离开当前对局吗？')) return;
+    // 不再使用 confirm（某些移动端/内置浏览器会把同步弹窗吞掉，导致按钮像没反应）
     if (session && connected) {
       send({ type: 'leave' });
     }
     clearSession();
-    closeBattle();
+    clearBattle();
+    hideBattleEndBanner();
     gameState = null;
     lobbyData = null;
     gameoverData = null;
@@ -720,7 +726,7 @@
     showScreen('home');
     fillResumeBar();
     if (!connected) scheduleConnect(200);
-    else toast('已离开对局');
+    toast('已离开对局');
   }
 
   // =========================================================
@@ -840,7 +846,138 @@
     insideSession = true;
     // 确保界面处于游戏页
     if (currentScreen !== 'game') showScreen('game');
+    if (gameState && gameState.you) gameState.you.lastBattle = null;
     startBattle(msg);
+    renderStats();
+  }
+
+  // 服务端在战斗动画播放完毕后发来的结算播报（之后还会停留一会儿再进入下一轮）
+  function onBattleEnd(msg) {
+    if (!session || !msg) return;
+    const b = battle;
+    if (!b) {
+      // 极少数情况下客户端刚重连/错过 battle 消息，也要把播报显示出来
+      showBattleEndBanner(msg);
+      return;
+    }
+    if (msg.round != null && b.round !== msg.round) return;
+    b.result = msg.result || b.result || {};
+    b.opponentResult = msg.opponentResult || b.opponentResult || {};
+    b.players = msg.players || b.players || [];
+    b.endStats = Array.isArray(msg.stats) ? msg.stats : [];
+    b.ended = true;
+    if (!b.endShown) {
+      b.endShown = true;
+      b.simTime = b.duration;
+      processBattleUntil(b.duration);
+    }
+    if (b.raf) { cancelAnimationFrame(b.raf); b.raf = 0; }
+    updateBattleHud();
+    renderHeader();
+    renderStats();
+    const btn = $('battleSkipBtn');
+    if (btn) { btn.disabled = false; btn.textContent = '进入下一回合 ▸'; }
+    showBattleEndBanner(msg);
+    updateSelectHint();
+  }
+
+  function currentStatsSnapshot() {
+    if (battle && Array.isArray(battle.endStats)) {
+      return { round: battle.round, stats: battle.endStats, data: { result: battle.result || {} } };
+    }
+    if (gameState && gameState.you && gameState.you.lastBattle) {
+      const lb = gameState.you.lastBattle;
+      return { round: lb.round, stats: lb.stats || [], data: lb };
+    }
+    return null;
+  }
+
+  function renderStats() {
+    const panel = $('statsPanel');
+    const title = $('statsTitle');
+    if (!panel) return;
+    const snap = currentStatsSnapshot();
+    if (!snap) {
+      if (title) title.textContent = '我方统计';
+      panel.innerHTML = '<div class="stats-empty">' + (battle ? '本回合战斗中…结束后更新' : '战斗结束后显示每位老师的伤害、承伤与回复') + '</div>';
+      return;
+    }
+    const key = statsSort.key || 'dmgDealt';
+    const asc = statsSort.dir === 'asc';
+    const rows = (snap.stats || []).filter((x) => x).slice();
+    rows.sort(function (a, b) {
+      const av = Number(a[key]) || 0;
+      const bv = Number(b[key]) || 0;
+      if (av !== bv) return asc ? av - bv : bv - av;
+      const ad = Number(a.dmgDealt) || 0;
+      const bd = Number(b.dmgDealt) || 0;
+      if (ad !== bd) return bd - ad;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+    function arrow(k) { return k === key ? (asc ? ' ▲' : ' ▼') : ''; }
+    let html = '<table class="stats-table"><thead><tr>' +
+      '<th class="st-name">老师</th>' +
+      '<th data-action="sortStats" data-stat="dmgDealt" title="点击按伤害排序">伤害' + arrow('dmgDealt') + '</th>' +
+      '<th data-action="sortStats" data-stat="dmgTaken" title="点击按承伤排序">承伤' + arrow('dmgTaken') + '</th>' +
+      '<th data-action="sortStats" data-stat="heal" title="点击按回复排序">回复' + arrow('heal') + '</th>' +
+      '</tr></thead><tbody>';
+    if (!rows.length) {
+      html += '<tr><td colspan="4" class="stats-empty">本回合暂无数据</td></tr>';
+    } else {
+      for (const r of rows) {
+        const hero = E.getHero(r.heroId) || {};
+        const nm = (r.isClone ? '分身·' : '') + (r.name || hero.name || '老师');
+        html += '<tr' + (r.isClone ? ' class="clone-row"' : '') + '>' +
+          '<td class="st-name" title="' + esc(nm) + '">' + esc(nm) + '</td>' +
+          '<td>' + Math.round(Number(r.dmgDealt) || 0) + '</td>' +
+          '<td>' + Math.round(Number(r.dmgTaken) || 0) + '</td>' +
+          '<td>' + Math.round(Number(r.heal) || 0) + '</td>' +
+        '</tr>';
+      }
+    }
+    html += '</tbody></table>';
+    panel.innerHTML = html;
+    if (title) title.textContent = (snap.round ? '第 ' + snap.round + ' 回合 · ' : '') + '我方统计';
+  }
+
+  // 独立的结算播报：不随战斗回放层一起被下一轮清掉，保证切后台/动画卡顿时也能看到谁赢了
+  function hideBattleEndBanner() {
+    if (battleEndTimer) { clearTimeout(battleEndTimer); battleEndTimer = 0; }
+    const el = $('battleEndBanner');
+    if (el) { el.className = 'battle-end-banner hidden'; el.innerHTML = ''; }
+  }
+
+  function showBattleEndBanner(msg) {
+    const el = $('battleEndBanner');
+    if (!el || !msg) return;
+    hideBattleEndBanner();
+    const youSlot = msg.youSlot != null ? msg.youSlot : (battle ? battle.youSlot : (session ? session.youSlot : 0));
+    const players = msg.players || (battle && battle.players) || [];
+    const opp = players.find((p) => p.slot !== youSlot);
+    const res = msg.result || {};
+    const oppRes = msg.opponentResult || {};
+    const winner = msg.winner != null ? msg.winner : (res.winner != null ? res.winner : null);
+    let title = '平局！';
+    let cls = 'draw';
+    const oppName = opp && opp.name ? '「' + opp.name + '」' : '';
+    if (winner === youSlot || (res.won && !oppRes.won)) {
+      title = '你赢了！'; cls = 'win';
+    } else if (winner != null || oppRes.won) {
+      title = '对手' + oppName + '赢了！'; cls = 'lose';
+    }
+    let sub = '第 ' + (msg.round || 0) + ' 回合';
+    if (res.streak > 1) sub += ' · 连胜 ' + res.streak;
+    else if (res.streak < -1) sub += ' · 连败 ' + Math.abs(res.streak);
+    if (res.dmg > 0) sub += ' · 你损失 ' + res.dmg + ' 点生命';
+    sub += ' · 右上角已更新统计';
+    el.className = 'battle-end-banner ' + cls;
+    el.innerHTML = '<div class="beb-title">' + esc(title) + '</div><div class="beb-sub">' + esc(sub) + '</div>';
+    const hold = Math.max(1600, Number(msg.holdMs) || 2600);
+    battleEndTimer = setTimeout(function () {
+      const cur = $('battleEndBanner');
+      if (cur) { cur.classList.add('hidden'); cur.innerHTML = ''; }
+      battleEndTimer = 0;
+    }, hold);
   }
 
   function renderAll() {
@@ -852,6 +989,7 @@
     renderShop();
     renderBooks();
     renderDetail();
+    renderStats();
     updateSelectHint();
     tickClock();
   }
@@ -1076,12 +1214,14 @@
     if (o.opp) classes.push('opp');
     if (selectedUid === u.uid) classes.push('selected');
     if (inspectUid === u.uid) classes.push('inspected');
-    const unitBook = u.bookId ? E.getBook(u.bookId) : null;
-    const title = hero.name + ' · ' + star + '星' + (hero.headTeacher ? ' · ' + hero.headTeacher + '班班主任' : '') + (unitBook ? ' · 穿戴《' + unitBook.name + '》' : ' · 未穿戴书籍');
+    const bookIds = E.unitBookIds(u);
+    const bookNames = bookIds.map((id) => { const b = E.getBook(id); return b ? b.name : ''; }).filter(Boolean);
+    const title = hero.name + ' · ' + star + '星' + (hero.headTeacher ? ' · ' + hero.headTeacher + '班班主任' : '') +
+      (bookNames.length ? ' · 穿戴《' + bookNames.join('》《') + '》' : ' · 未穿戴书籍');
     return '<div class="' + classes.join(' ') + '" data-uid="' + esc(u.uid) + '" style="--c:' + color + '" title="' + esc(title) + '">' +
       '<span class="u-star s' + star + '">' + starText(star) + '</span>' +
       (o.bench ? '' : '<span class="u-cost">' + hero.cost + '</span>') +
-      (unitBook ? '<span class="u-book" title="' + esc(unitBook.name) + '">书</span>' : '') +
+      (bookIds.length ? '<span class="u-book" title="' + esc(bookNames.join(' / ')) + '">书' + (bookIds.length > 1 ? bookIds.length : '') + '</span>' : '') +
       '<span class="ava u-ava" style="--c:' + color + '">' + esc(hero.avatar) + '</span>' +
       '<span class="u-name">' + esc(hero.name) + '</span>' +
       (o.bench ? '' : '<span class="u-tag">' + esc(hero.subject) + '</span>') +
@@ -1227,7 +1367,7 @@
           '<button class="btn ' + (you.ready ? 'small' : 'primary small') + '" data-action="ready"' + readyDisabled + '>' + (you.ready ? '已准备 ✓' : '准备完成') + '</button>' +
         '</div>' +
         '<div class="sc-btns">' +
-          '<button class="btn small" data-action="openBooks" title="购买学科书籍；关闭藏书阁后，点击己方老师即可穿戴，每位老师限 1 本">📚 藏书阁 ' + ownedBookCount(you) + '/' + (you.booksMax || E.MAX_BOOKS) + '</button>' +
+          '<button class="btn small" data-action="openBooks" title="购买学科书籍；关闭藏书阁后，点击己方老师即可穿戴，每位老师最多穿戴 2 本">📚 藏书阁 ' + ownedBookCount(you) + '/' + (you.booksMax || E.MAX_BOOKS) + '</button>' +
           '<button class="btn small' + (locked ? ' primary' : '') + '" data-action="toggleLockShop" title="锁定后本轮卡池保留到下一回合；可随时解锁">' + (locked ? '🔒 已锁定' : '🔓 锁定商店') + '</button>' +
         '</div>' +
       '</div>' +
@@ -1262,7 +1402,7 @@
     const interactive = gameState.phase === 'prep' || gameState.phase === 'battle' || !!battle;
     const shopEl = $('bookShop');
     if (shopEl) {
-      shopEl.innerHTML = '<div class="book-shop-head"><span>购买后进入藏书阁；关闭本窗口后点击己方老师即可穿戴，每位老师限 1 本</span><span class="book-count">藏书占用 ' + owned + '/' + max + ' 本</span></div>' +
+      shopEl.innerHTML = '<div class="book-shop-head"><span>购买后进入藏书阁；关闭本窗口后点击己方老师即可穿戴，每位老师最多穿戴 2 本</span><span class="book-count">藏书占用 ' + owned + '/' + max + ' 本</span></div>' +
         '<div class="book-grid">' + (E.BOOKS || []).map((b) => bookCardHtml(b, you, interactive)).join('') + '</div>';
     }
     const shelf = $('bookShelf');
@@ -1285,26 +1425,35 @@
 
   function unitBookControlsHtml(u) {
     const you = gameState.you;
-    const current = u.bookId ? E.getBook(u.bookId) : null;
+    const maxSlots = E.MAX_BOOKS_PER_UNIT || 2;
+    const slots = E.unitBookIds(u);
     let html = '<div class="detail-book-box">';
-    html += '<div class="book-slot"><b>装备书籍</b>' +
-      (current
-        ? '<span class="book-on">📖《' + esc(current.name) + '》</span>' +
-          '<button class="btn small ghost" data-action="unequipBook" data-uid="' + esc(u.uid) + '">卸下</button>'
-        : '<span class="muted">未穿戴（点击下方书籍即可穿戴）</span>') +
-      '</div>';
+    html += '<div class="book-slot"><b>装备书籍（' + slots.length + '/' + maxSlots + '）</b>';
+    if (slots.length) {
+      for (const id of slots) {
+        const b = E.getBook(id);
+        if (!b) continue;
+        html += '<span class="book-on">📖《' + esc(b.name) + '》' +
+          '<button class="btn tiny ghost" data-action="unequipBook" data-uid="' + esc(u.uid) + '" data-book="' + esc(id) + '" title="卸下这本">卸下</button></span>';
+      }
+    } else {
+      html += '<span class="muted">未穿戴（点击下方书籍即可穿戴）</span>';
+    }
+    html += '</div>';
     const inv = you.books || [];
     if (inv.length) {
       const counts = new Map();
       for (const id of inv) counts.set(id, (counts.get(id) || 0) + 1);
       html += '<div class="book-actions">';
-      for (const [id, n] of counts.entries()) {
-        const b = E.getBook(id);
-        if (!b) continue;
-        const same = current && current.id === id;
-        if (same) continue;
-        html += '<button class="btn small book-pick" data-action="equipBook" data-book="' + esc(id) + '" data-uid="' + esc(u.uid) + '" title="' + esc(b.desc) + '">' +
-          (current ? '更换为 ' : '穿戴 ') + esc(b.icon || '书') + ' ' + esc(b.name) + (n > 1 ? ' ×' + n : '') + '</button>';
+      if (slots.length >= maxSlots) {
+        html += '<div class="detail-tip">这位老师已经穿满 ' + maxSlots + ' 本，先卸下一本再更换。</div>';
+      } else {
+        for (const [id, n] of counts.entries()) {
+          const b = E.getBook(id);
+          if (!b) continue;
+          html += '<button class="btn small book-pick" data-action="equipBook" data-book="' + esc(id) + '" data-uid="' + esc(u.uid) + '" title="' + esc(b.desc) + '">' +
+            '穿戴 ' + esc(b.icon || '书') + ' ' + esc(b.name) + (n > 1 ? ' ×' + n : '') + '</button>';
+        }
       }
       html += '</div>';
     } else {
@@ -1324,7 +1473,8 @@
       if (u) {
         const hero = E.getHero(u.heroId);
         const board = u.zone === 'board' ? E.boardUnitsOf(gameState.you.units) : null;
-        const stats = statsFor(u.heroId, u.star, board, u.bookId ? [u.bookId] : null);
+        const myBooks = E.unitBookIds(u);
+        const stats = statsFor(u.heroId, u.star, board, myBooks);
         const price = E.sellValue(u.heroId, u.star);
         const sellDisabled = canTradeNow(true) ? '' : ' disabled';
         panel.innerHTML = heroDetailHtml(u.heroId, u.star, stats) +
@@ -1334,7 +1484,7 @@
           '</div>' +
           unitBookControlsHtml(u) +
           '<p class="detail-tip">' + (u.zone === 'board' ? '已在棋盘上，战力已计入羁绊。' : '在备战席，上场后才会触发羁绊。') +
-            (u.bookId ? ' 卸下或出售这位老师时，书籍会回到藏书阁。' : '') +
+            (myBooks.length ? ' 已穿戴 ' + myBooks.length + ' 本书，卸下或出售这位老师时，书籍会回到藏书阁。' : '') +
             (gameState.phase === 'battle' || battle ? ' 战斗中仍可出售己方老师、调整装备。' : '') + '</p>';
         return;
       }
@@ -1344,9 +1494,11 @@
     if (inspectUid && gameState.opponent && gameState.opponent.board) {
       const ou = gameState.opponent.board.find((x) => x.uid === inspectUid);
       if (ou) {
-        const stats = statsFor(ou.heroId, ou.star, gameState.opponent.board, ou.bookId ? [ou.bookId] : null);
+        const oppBooks = E.unitBookIds(ou);
+        const stats = statsFor(ou.heroId, ou.star, gameState.opponent.board, oppBooks);
+        const oppBookNames = oppBooks.map((id) => { const b = E.getBook(id); return b ? b.name : ''; }).filter(Boolean);
         panel.innerHTML = heroDetailHtml(ou.heroId, ou.star, stats) +
-          '<div class="detail-tip">对手上阵老师 · 仅查看' + (ou.bookId && E.getBook(ou.bookId) ? ' · 穿戴《' + esc(E.getBook(ou.bookId).name) + '》' : '') + '</div>';
+          '<div class="detail-tip">对手上阵老师 · 仅查看' + (oppBookNames.length ? ' · 穿戴《' + esc(oppBookNames.join('》《')) + '》' : '') + '</div>';
         return;
       }
       inspectUid = null;
@@ -1354,7 +1506,7 @@
     panel.innerHTML = '<div class="detail-empty">' +
       '<p>点击己方老师可查看技能、星级与当前战力，并进入选中状态。</p>' +
       '<p>准备阶段选中后点击空格/备战席即可上阵或换位；战斗中也可点击己方老师出售，商店仍可买卡。</p>' +
-      '<p class="detail-tip">同名同星 ×3 自动升星；张蝶、陈孟伟 4 费，学科组长 3 费，班主任 2 费，校长王俊成 5 费。书籍需在藏书阁购买，再点己方老师穿戴，每位老师限 1 本、最多 6 本。</p>' +
+      '<p class="detail-tip">同名同星 ×3 自动升星；张蝶、陈孟伟、丁激扬 4 费，学科组长 3 费，班主任 2 费，校长王俊成 5 费。书籍需在藏书阁购买，再点己方老师穿戴，每位老师最多穿戴 2 本、最多持有 6 本。</p>' +
     '</div>';
   }
 
@@ -1573,6 +1725,7 @@
     const elapsedWall = Math.max(0, Number(msg.elapsedMs) || 0);
     // 清理上一场战斗的 DOM / rAF
     clearBattle();
+    hideBattleEndBanner();
 
     const b = {
       viewer: youSlot,
@@ -1602,6 +1755,7 @@
       endShown: false,
       skipped: false,
       ended: false,
+      endStats: null,
       canvasW: 0,
       canvasH: 0,
       ctx: null
@@ -1793,13 +1947,18 @@
     }
     const won = !!(b.result && b.result.won);
     const lost = !won && !!(b.opponentResult && b.opponentResult.won);
-    const txt = won ? '胜利' : (lost ? '失败' : '平局');
-    const cls = won ? 'result-win' : (lost ? 'result-lose' : '');
+    // 明确说出谁赢了：优先展示对手名字
+    const opp = (b.players || []).find((p) => p.slot !== b.youSlot);
+    let who = '平局！';
+    let cls = '';
+    if (won) { who = '你赢了！'; cls = 'result-win'; }
+    else if (lost) { who = '对手' + (opp && opp.name ? '「' + opp.name + '」' : '') + '赢了！'; cls = 'result-lose'; }
     const extra = b.skipped ? '跳过动画 · ' : '';
     const streak = b.result && typeof b.result.streak === 'number' ? b.result.streak : 0;
     const streakTxt = streak > 0 ? ' · 连胜 ' + streak : (streak < 0 ? ' · 连败 ' + Math.abs(streak) : '');
+    const tail = b.ended ? ' · 即将进入下一回合' : ' · 即将播报…';
     hud.className = 'battle-hud ' + cls;
-    hud.innerHTML = extra + '第 ' + b.round + ' 回合 · ' + txt + streakTxt + ' · 结算中…';
+    hud.innerHTML = extra + '第 ' + b.round + ' 回合 · ' + who + streakTxt + tail;
   }
 
   function battleLoop(now) {
@@ -1815,7 +1974,7 @@
       updateBattleHud();
       renderHeader();
       const btn = $('battleSkipBtn');
-      if (btn) { btn.disabled = true; btn.textContent = '即将结算…'; }
+      if (btn) { btn.disabled = true; btn.textContent = '即将播报…'; }
     }
     drawBattleEffects(now);
     b.raf = requestAnimationFrame(battleLoop);
@@ -1840,13 +1999,20 @@
 
   function skipBattleLocal() {
     const b = battle;
-    if (!b || b.skipped) return;
+    if (!b) return;
+    const btn = $('battleSkipBtn');
+    // 战斗播报已经出现：再点一次，让服务端跳过停留、立即进入下一回合
+    if (b.ended) {
+      if (btn) { btn.disabled = true; btn.textContent = '进入下一回合…'; }
+      send({ type: 'skip' });
+      return;
+    }
+    if (b.skipped) return;
     b.skipped = true;
     b.eventIdx = b.events.length;
     b.startSim = b.duration - (performance.now() - b.recvPerf) * b.speed;
     b.effects = [];
-    const btn = $('battleSkipBtn');
-    if (btn) { btn.disabled = true; btn.textContent = '结算中…'; }
+    if (btn) { btn.disabled = true; btn.textContent = '即将播报…'; }
     send({ type: 'skip' });
   }
 
@@ -2229,6 +2395,56 @@
   // =========================================================
   // 动作分发
   // =========================================================
+  const TUTORIAL_STEPS = [
+    {
+      icon: '🃏',
+      title: '第一步 · 买牌',
+      text: '准备阶段看屏幕下方的商店：每张长方形卡片上都写着老师的姓名、学科、班级和技能。点击卡片就能购买，金币显示在左下角。金币每回合都会发放；买的时候也可以点「锁定商店」先把这 5 张卡留到下一回合。'
+    },
+    {
+      icon: '🔗',
+      title: '第二步 · 凑羁绊',
+      text: '把老师拖到棋盘上（准备阶段点老师，再点棋盘格子）。左侧「羁绊」会实时显示已经凑成的羁绊，以及还差几位就能凑成的羁绊。通常同学科、同班级的老师更容易凑在一起，上阵前先看看左侧再决定买谁。'
+    },
+    {
+      icon: '⭐',
+      title: '第三步 · 升星',
+      text: '买到 3 张同名同星的老师会自动合成 1 个更高星的老师，属性会大幅提升。升经验的按钮可以让你的等级提高、上阵人数更多。点击棋盘上的老师还能看详情、穿书或出售。'
+    },
+    {
+      icon: '📚',
+      title: '第四步 · 去藏书阁买书',
+      text: '点击商店里的「📚 藏书阁」，花 2 金币（《时空逆转》为 6 金币）买一本学科书。关闭窗口后点击己方老师，在右侧详情面板里点「穿戴」；每位老师最多穿戴 2 本书，同一本书可以给不同老师各穿一本。书会一直保留到对局结束。'
+    }
+  ];
+
+  function openTutorial() {
+    tutorialStep = 0;
+    const modal = $('tutorialModal');
+    if (modal) modal.classList.remove('hidden');
+    renderTutorial();
+  }
+
+  function renderTutorial() {
+    const body = $('tutorialBody');
+    if (!body) return;
+    const step = TUTORIAL_STEPS[tutorialStep] || TUTORIAL_STEPS[0];
+    const dots = TUTORIAL_STEPS.map(function (_, i) {
+      return '<span class="tutorial-dot' + (i === tutorialStep ? ' on' : '') + '"></span>';
+    }).join('');
+    body.innerHTML =
+      '<div class="tutorial-icon">' + step.icon + '</div>' +
+      '<div class="tutorial-title">' + esc(step.title) + '</div>' +
+      '<div class="tutorial-text">' + esc(step.text) + '</div>' +
+      '<div class="tutorial-dots">' + dots + '</div>';
+    const prev = $('tutorialPrevBtn');
+    const next = $('tutorialNextBtn');
+    const label = $('tutorialStepLabel');
+    if (prev) prev.disabled = tutorialStep <= 0;
+    if (next) next.textContent = tutorialStep >= TUTORIAL_STEPS.length - 1 ? '完成 ✓' : '下一步 ▸';
+    if (label) label.textContent = (tutorialStep + 1) + ' / ' + TUTORIAL_STEPS.length;
+  }
+
   function handleAction(action, el) {
     switch (action) {
       case 'openHelp':
@@ -2238,6 +2454,23 @@
       case 'closeHelp':
         $('helpModal').classList.add('hidden');
         break;
+      case 'openTutorial': openTutorial(); break;
+      case 'closeTutorial': if ($('tutorialModal')) $('tutorialModal').classList.add('hidden'); break;
+      case 'tutorialPrev':
+        if (tutorialStep > 0) { tutorialStep--; renderTutorial(); }
+        break;
+      case 'tutorialNext':
+        if (tutorialStep < TUTORIAL_STEPS.length - 1) { tutorialStep++; renderTutorial(); }
+        else if ($('tutorialModal')) $('tutorialModal').classList.add('hidden');
+        break;
+      case 'sortStats': {
+        const k = el && el.dataset ? el.dataset.stat : 'dmgDealt';
+        if (k !== 'dmgDealt' && k !== 'dmgTaken' && k !== 'heal') break;
+        if (statsSort.key === k) statsSort.dir = statsSort.dir === 'desc' ? 'asc' : 'desc';
+        else statsSort = { key: k, dir: 'desc' };
+        renderStats();
+        break;
+      }
       case 'closeHero':
         $('heroModal').classList.add('hidden');
         break;
@@ -2266,7 +2499,7 @@
       case 'toggleLockShop': doToggleLockShop(); break;
       case 'buyBook': doBuyBook(el && el.dataset ? el.dataset.book : ''); break;
       case 'equipBook': doEquipBook(el && el.dataset ? el.dataset.book : '', el && el.dataset ? el.dataset.uid : ''); break;
-      case 'unequipBook': doUnequipBook(el && el.dataset ? el.dataset.uid : ''); break;
+      case 'unequipBook': doUnequipBook(el && el.dataset ? el.dataset.uid : '', el && el.dataset ? el.dataset.book : ''); break;
       case 'buyXp': doBuyXp(); break;
       case 'refresh': doRefresh(); break;
       case 'autoArrange': doAutoArrange(); break;
@@ -2310,15 +2543,20 @@
     const u = E.findUnit(you.units, targetUid);
     if (!u) { toast('请先选中己方老师'); return; }
     if (!bookId || (you.books || []).indexOf(bookId) < 0) { toast('藏书阁里没有这本未穿戴的书', 'error'); return; }
+    const maxSlots = E.MAX_BOOKS_PER_UNIT || 2;
+    if (E.unitBookIds(u).length >= maxSlots) { toast('每位老师最多穿戴 ' + maxSlots + ' 本书，先卸下一本再换', 'error'); return; }
     send({ type: 'equipBook', uid: targetUid, bookId: bookId });
   }
-  function doUnequipBook(uid) {
+  function doUnequipBook(uid, bookId) {
     if (!canTradeNow()) return;
     const you = gameState.you;
     const targetUid = uid || selectedUid;
     const u = E.findUnit(you.units, targetUid);
-    if (!u || !u.bookId) { toast('这位老师没有穿戴书籍'); return; }
-    send({ type: 'unequipBook', uid: targetUid });
+    const books = u ? E.unitBookIds(u) : [];
+    if (!u || !books.length) { toast('这位老师没有穿戴书籍'); return; }
+    const payload = { type: 'unequipBook', uid: targetUid };
+    if (bookId && books.indexOf(bookId) >= 0) payload.bookId = bookId;
+    send(payload);
   }
   function doAutoArrange() {
     if (!canAct()) return;
@@ -2360,7 +2598,7 @@
     const target = e.target;
     if (!(target instanceof Element)) return;
     // 点击弹窗遮罩关闭（仅帮助/英雄弹窗）
-    if (target.classList.contains('overlay') && (target.id === 'helpModal' || target.id === 'heroModal' || target.id === 'bookModal')) {
+    if (target.classList.contains('overlay') && (target.id === 'helpModal' || target.id === 'heroModal' || target.id === 'bookModal' || target.id === 'tutorialModal')) {
       target.classList.add('hidden');
       return;
     }

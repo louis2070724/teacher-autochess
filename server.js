@@ -18,6 +18,7 @@ const PORT = Number(process.env.PORT) || 8787;
 const HOST = process.env.HOST || '0.0.0.0';
 const ROOT = __dirname;
 const SPEED = Math.max(1, Number(process.env.TC_SPEED) || 1);
+const BATTLE_RESULT_HOLD_MS = Math.max(300, Math.round((Number(process.env.TC_BATTLE_HOLD_MS) || 2600) / SPEED));
 const RECONNECT_MS = 20000;
 const FIRST_PREP_MS = 120000;
 const PREP_MS = 120000;
@@ -528,7 +529,7 @@ function publicPlayer(p) {
   return { slot: p.slot, name: p.name, hp: p.hp, level: p.level, streak: p.streak, connected: !!p.connected, bot: !!p.bot, ready: !!p.ready };
 }
 function boardFor(p) {
-  return E.boardUnitsOf(p.units).map((u) => ({ uid: u.uid, heroId: u.heroId, star: u.star, pos: u.pos.slice(), bookId: u.bookId || null }))
+  return E.boardUnitsOf(p.units).map((u) => ({ uid: u.uid, heroId: u.heroId, star: u.star, pos: u.pos.slice(), bookIds: E.unitBookIds(u) }))
     .sort((a, b) => (a.pos[0] - b.pos[0]) || (a.pos[1] - b.pos[1]));
 }
 function privatePlayer(p) {
@@ -538,7 +539,7 @@ function privatePlayer(p) {
     connected: !!p.connected, bot: !!p.bot,
     units: E.cloneUnits(p.units), shop: p.shop.slice(), lastIncome: p.lastIncome || null,
     freeRefresh: p.freeRefresh || 0, shopLocked: !!p.shopLocked, books: (p.books || []).slice(),
-    booksMax: E.MAX_BOOKS
+    booksMax: E.MAX_BOOKS, booksPerUnit: E.MAX_BOOKS_PER_UNIT, lastBattle: p.lastBattle || null
   };
 }
 function makeState(room, p) {
@@ -626,7 +627,7 @@ function resetForNewGame(room) {
     if (!p) continue;
     p.hp = E.START_HP; p.gold = E.START_GOLD; p.level = E.START_LEVEL; p.xp = 0;
     p.streak = 0; p.units = []; p.shop = E.rollShop(E.START_LEVEL, Math.random, room.round); p.ready = false;
-    p.rematch = false; p.lastIncome = null; p.freeRefresh = 0;
+    p.rematch = false; p.lastIncome = null; p.freeRefresh = 0; p.lastBattle = null;
     p.shopLocked = false; p.books = [];
   }
 }
@@ -665,7 +666,7 @@ function beginBattle(room) {
   if (players.length < 2) return;
   room.phase = 'battle';
   touch(room);
-  for (const p of players) p.units = E.fillBoard(p.units, p.level);
+  for (const p of players) { p.units = E.fillBoard(p.units, p.level); p.lastBattle = null; }
 
   const teams = [
     E.buildTeamForBattle(E.boardUnitsOf(room.players[0].units), 0),
@@ -700,7 +701,41 @@ function beginBattle(room) {
   room.battle = { data, result, startedAt: now, endsAt: now + playbackMs, playbackMs, winner, timedOut: !!data.timedOut };
   room.deadline = now + playbackMs;
   for (const p of players) if (p.peer) sendBattleMessage(room, p, 0);
-  room.timer = setTimeout(() => { room.timer = null; finalizeBattle(room); }, playbackMs);
+  room.timer = setTimeout(() => { room.timer = null; finishBattlePlayback(room); }, playbackMs);
+}
+
+// 战斗动画播放完毕：先播报胜负并停留几秒，再进入下一回合准备阶段
+function sendBattleEnd(room, p, holdMs) {
+  if (!p || !p.peer || !room.battle) return;
+  const res = room.battle.result[p.slot];
+  const ownStats = (room.battle.data.stats || []).filter((s) => s.side === p.slot);
+  const now = Date.now();
+  p.lastBattle = {
+    round: room.round, won: !!res.won, winner: room.battle.winner, dmg: res.dmg,
+    streak: res.streak, stats: ownStats, endedAt: now
+  };
+  send(p.peer, {
+    type: 'battleEnd', round: room.round, youSlot: p.slot,
+    winner: room.battle.winner, result: res, opponentResult: room.battle.result[1 - p.slot],
+    stats: ownStats, holdMs: holdMs, endsAt: now + holdMs,
+    players: room.players.filter(Boolean).map(publicPlayer)
+  });
+}
+function broadcastBattleEnd(room) {
+  const holdMs = room.battle && room.battle.holdMs ? room.battle.holdMs : BATTLE_RESULT_HOLD_MS;
+  for (const p of room.players) sendBattleEnd(room, p, holdMs);
+}
+function finishBattlePlayback(room) {
+  if (room.phase !== 'battle' || !room.battle || room.battle.ended) return;
+  clearRoomTimer(room);
+  const now = Date.now();
+  room.battle.ended = true;
+  room.battle.holdMs = BATTLE_RESULT_HOLD_MS;
+  room.battle.endsAt = now + BATTLE_RESULT_HOLD_MS;
+  room.battle.finishAt = room.battle.endsAt;
+  room.deadline = room.battle.finishAt;
+  broadcastBattleEnd(room);
+  room.timer = setTimeout(() => { room.timer = null; finalizeBattle(room); }, BATTLE_RESULT_HOLD_MS);
 }
 
 function finalizeBattle(room) {
@@ -887,9 +922,12 @@ function handleMessage(peer, msg) {
   if (!room || !player) return;
   touch(room);
 
-  // 任一玩家点击“跳过动画”：直接结算本场战斗，双方进入下一回合。
+  // 跳过动画：第一次跳过先到战斗播报画面，播报停留结束后再进入下一回合。
   if (t === 'skip') {
-    if (room.phase === 'battle') finalizeBattle(room);
+    if (room.phase === 'battle') {
+      if (room.battle && !room.battle.ended) finishBattlePlayback(room);
+      else finalizeBattle(room);
+    }
     return;
   }
 
@@ -1020,6 +1058,7 @@ function onResume(peer, msg) {
   sendStateTo(room, p);
   if (room.phase === 'battle' && room.battle) {
     sendBattleMessage(room, p, Math.max(0, Date.now() - room.battle.startedAt));
+    if (room.battle.ended) sendBattleEnd(room, p, Math.max(0, room.battle.endsAt - Date.now()));
   } else if (room.phase === 'gameover') {
     sendGameOver(room);
   }
@@ -1056,17 +1095,23 @@ function onLock(room, player, peer, msg) {
   reject(peer, player.shopLocked ? '商店已锁定：本轮卡牌会保留到下一回合' : '商店已解锁，下回合正常刷新');
 }
 
+function ensureUnitBooks(unit) {
+  if (!Array.isArray(unit.bookIds)) unit.bookIds = E.unitBookIds(unit);
+  delete unit.bookId;
+  return unit.bookIds;
+}
+
 function onBuyBook(room, player, peer, msg) {
   const book = E.getBook(String(msg.bookId || ''));
   if (!book) return reject(peer, '未知的书籍');
   const books = player.books || (player.books = []);
-  const owned = books.length + player.units.filter((u) => u.bookId).length;
+  const owned = books.length + player.units.reduce((n, u) => n + E.unitBookIds(u).length, 0);
   if (owned >= E.MAX_BOOKS) return reject(peer, '藏书已满（最多 ' + E.MAX_BOOKS + ' 本，已被老师穿戴的书也计入）');
   if (player.gold < book.cost) return reject(peer, '金币不足（' + book.name + ' 需要 ' + book.cost + ' 金币）');
   player.gold -= book.cost;
   books.push(book.id);
   broadcastState(room);
-  reject(peer, '已购入《' + book.name + '》：关闭藏书阁后，点击己方老师即可穿戴（每位老师只能穿戴 1 本）');
+  reject(peer, '已购入《' + book.name + '》：关闭藏书阁后，点击己方老师即可穿戴（每位老师最多穿戴 ' + E.MAX_BOOKS_PER_UNIT + ' 本）');
 }
 
 function onEquipBook(room, player, peer, msg) {
@@ -1076,25 +1121,30 @@ function onEquipBook(room, player, peer, msg) {
   if (!unit) return reject(peer, '找不到该老师');
   const book = E.getBook(bookId);
   if (!book) return reject(peer, '未知的书籍');
+  const bookIds = ensureUnitBooks(unit);
+  if (bookIds.length >= E.MAX_BOOKS_PER_UNIT) return reject(peer, '每位老师最多穿戴 ' + E.MAX_BOOKS_PER_UNIT + ' 本书，请先卸下一本');
   const books = player.books || (player.books = []);
   const bi = books.indexOf(bookId);
   if (bi < 0) return reject(peer, '藏书阁里没有这本未穿戴的书');
   books.splice(bi, 1);
-  if (unit.bookId) books.push(unit.bookId);
-  unit.bookId = bookId;
+  bookIds.push(bookId);
   broadcastState(room);
-  reject(peer, '已为 ' + E.HEROES[unit.heroId].name + ' 穿戴《' + book.name + '》');
+  reject(peer, '已为 ' + E.HEROES[unit.heroId].name + ' 穿戴《' + book.name + '》（' + bookIds.length + '/' + E.MAX_BOOKS_PER_UNIT + '）');
 }
 
 function onUnequipBook(room, player, peer, msg) {
   const uid = String(msg.uid || '');
   const unit = player.units.find((u) => u.uid === uid);
   if (!unit) return reject(peer, '找不到该老师');
-  if (!unit.bookId) return reject(peer, '这位老师没有穿戴书籍');
+  const bookIds = ensureUnitBooks(unit);
+  if (!bookIds.length) return reject(peer, '这位老师没有穿戴书籍');
+  const wantId = msg.bookId ? String(msg.bookId) : '';
+  const bi = wantId ? bookIds.indexOf(wantId) : bookIds.length - 1;
+  if (bi < 0) return reject(peer, '这位老师没有穿戴这本书');
+  const oldId = bookIds.splice(bi, 1)[0];
   const books = player.books || (player.books = []);
-  books.push(unit.bookId);
-  const old = E.getBook(unit.bookId);
-  unit.bookId = null;
+  books.push(oldId);
+  const old = E.getBook(oldId);
   broadcastState(room);
   reject(peer, '已卸下《' + (old ? old.name : '书籍') + '》，书籍已放回藏书阁');
 }
@@ -1129,9 +1179,9 @@ function onSell(room, player, peer, msg) {
   const u = player.units[idx];
   const value = E.sellValue(u.heroId, u.star);
   player.gold += value;
-  if (u.bookId) {
-    player.books = player.books || [];
-    player.books.push(u.bookId);
+  const heldBooks = E.unitBookIds(u);
+  if (heldBooks.length) {
+    player.books = (player.books || []).concat(heldBooks);
   }
   player.units.splice(idx, 1);
   // 重整备战席索引

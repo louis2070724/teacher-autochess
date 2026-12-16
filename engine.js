@@ -20,6 +20,7 @@
   const START_HP = 100;
   const BENCH_SIZE = 9;
   const MAX_BOOKS = 6;
+  const MAX_BOOKS_PER_UNIT = 2;
   const BOARD_ROWS = 4;
   const BOARD_COLS = 7;
   const XP_NEEDED = { 2: 4, 3: 6, 4: 8, 5: 10, 6: 12, 7: 14 };
@@ -88,8 +89,8 @@
       }
     },
     yeqing: {
-      id: 'yeqing', name: '叶青', subject: '语文', classes: [2, 10], cost: 1, avatar: '青',
-      tagline: '2班 · 10班',
+      id: 'yeqing', name: '叶青', subject: '语文', classes: [4, 10], cost: 1, avatar: '青',
+      tagline: '4班 · 10班',
       hp: 590, atk: 48, armor: 22, mr: 25, atkInterval: 0.95, range: 2, moveInterval: 0.42, maxMana: 75,
       skill: {
         name: '课堂提问', kind: 'single', color: SUBJECTS['语文'].color,
@@ -98,8 +99,8 @@
       }
     },
     limeng: {
-      id: 'limeng', name: '李萌', subject: '语文', classes: [12], headTeacher: 12, cost: 2, avatar: '萌',
-      tagline: '12班班主任',
+      id: 'limeng', name: '李萌', subject: '语文', classes: [12, 2], headTeacher: 12, cost: 2, avatar: '萌',
+      tagline: '12班班主任 · 2班',
       hp: 720, atk: 54, armor: 29, mr: 28, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 90,
       skill: {
         name: '听写风暴', kind: 'aoe', color: SUBJECTS['语文'].color,
@@ -108,13 +109,33 @@
       }
     },
     biandongyan: {
-      id: 'biandongyan', name: '边冬燕', subject: '语文', classes: [6], cost: 1, avatar: '燕',
-      tagline: '6班',
+      id: 'biandongyan', name: '边冬燕', subject: '语文', classes: [3, 6], cost: 1, avatar: '燕',
+      tagline: '3班 · 6班',
       hp: 620, atk: 45, armor: 24, mr: 25, atkInterval: 1.05, range: 2, moveInterval: 0.42, maxMana: 75,
       skill: {
         name: '阅读理解', kind: 'heal', color: SUBJECTS['语文'].color,
         desc: '为生命最低的 2 名友方恢复 {heal} 点生命，并附加 {shield} 点护盾，持续 4 秒。',
         scale: { heal: [110, 175, 280], shield: [70, 110, 170] }
+      }
+    },
+    nanyang: {
+      id: 'nanyang', name: '南洋', subject: '语文', classes: [7, 8], cost: 1, avatar: '洋',
+      tagline: '7班 · 8班',
+      hp: 600, atk: 50, armor: 23, mr: 27, atkInterval: 0.95, range: 2, moveInterval: 0.42, maxMana: 75,
+      skill: {
+        name: '醉花阴', kind: 'single', color: SUBJECTS['语文'].color,
+        desc: '吟一句婉约词，对当前目标造成 {dmg} 点魔法伤害，并使其攻击速度降低 {asDown}%，持续 {dur} 秒。',
+        scale: { dmg: [190, 290, 450], asDown: [22, 26, 32], dur: [3, 3.5, 4] }
+      }
+    },
+    xuran: {
+      id: 'xuran', name: '徐冉', subject: '语文', classes: [1, 5], cost: 1, avatar: '冉',
+      tagline: '1班 · 5班',
+      hp: 590, atk: 52, armor: 22, mr: 26, atkInterval: 0.92, range: 3, moveInterval: 0.42, maxMana: 70,
+      skill: {
+        name: '连珠妙语', kind: 'multi', color: SUBJECTS['语文'].color,
+        desc: '向最近的 {hits} 名敌人各送上一句妙语，造成 {dmg} 点魔法伤害。',
+        scale: { hits: [2, 2, 3], dmg: [125, 195, 305] }
       }
     },
     wangwentao: {
@@ -158,8 +179,8 @@
       }
     },
     huzimo: {
-      id: 'huzimo', name: '胡子墨', subject: '数学', classes: [8], headTeacher: 8, cost: 2, avatar: '墨',
-      tagline: '8班班主任',
+      id: 'huzimo', name: '胡子墨', subject: '数学', classes: [8, 2], headTeacher: 8, cost: 2, avatar: '墨',
+      tagline: '8班班主任 · 2班',
       hp: 730, atk: 56, armor: 30, mr: 29, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 80,
       skill: {
         name: '几何证明', kind: 'single', color: SUBJECTS['数学'].color,
@@ -185,6 +206,26 @@
         name: '数形结合', kind: 'multi', color: SUBJECTS['数学'].color,
         desc: '向最近的 {hits} 名敌人各画一条辅助线，造成 {dmg} 点魔法伤害，并使其攻击速度降低 {asDown}%，持续 {dur} 秒。',
         scale: { hits: [2, 2, 3], dmg: [140, 215, 335], asDown: [20, 25, 30], dur: [3, 3.5, 4] }
+      }
+    },
+    chenkai: {
+      id: 'chenkai', name: '陈楷', subject: '数学', classes: [1, 4], cost: 1, avatar: '楷',
+      tagline: '1班 · 4班',
+      hp: 600, atk: 51, armor: 24, mr: 26, atkInterval: 0.95, range: 2, moveInterval: 0.42, maxMana: 75,
+      skill: {
+        name: '因式分解', kind: 'aoe', color: SUBJECTS['数学'].color,
+        desc: '以当前目标为中心，把式子拆开——对周围 1 格内的敌人造成 {dmg} 点魔法伤害。',
+        scale: { dmg: [150, 230, 355] }
+      }
+    },
+    yangkun: {
+      id: 'yangkun', name: '杨坤', subject: '数学', classes: [5, 7], cost: 3, leader: true, avatar: '坤',
+      tagline: '数学学科组长 · 5班 · 7班',
+      hp: 740, atk: 62, armor: 30, mr: 31, atkInterval: 0.95, range: 2, moveInterval: 0.42, maxMana: 85,
+      skill: {
+        name: '空间向量', kind: 'multi', color: SUBJECTS['数学'].color,
+        desc: '向最近的 {hits} 名敌人各抛出一组空间向量，造成 {dmg} 点魔法伤害，并使其攻击速度降低 {asDown}%，持续 {dur} 秒。',
+        scale: { hits: [3, 3, 4], dmg: [155, 240, 370], asDown: [15, 18, 22], dur: [3, 3.5, 4] }
       }
     },
     chenmengwei: {
@@ -276,7 +317,7 @@
     }
   };
 
-  const HERO_ORDER = ['gaoju', 'gexiaofeng', 'yeqing', 'limeng', 'biandongyan', 'wangwentao', 'huzimo', 'tanyong', 'fandenglin', 'chenmengwei', 'liuzhipeng', 'zouwen', 'shaoxinning', 'panyaping', 'dingjiyang', 'zhangdie', 'linyong', 'liuyiming', 'zhangmingzhe', 'wangjuncheng'];
+  const HERO_ORDER = ['gaoju', 'gexiaofeng', 'yeqing', 'limeng', 'biandongyan', 'nanyang', 'xuran', 'wangwentao', 'huzimo', 'tanyong', 'fandenglin', 'chenkai', 'yangkun', 'chenmengwei', 'liuzhipeng', 'zouwen', 'shaoxinning', 'panyaping', 'dingjiyang', 'zhangdie', 'linyong', 'liuyiming', 'zhangmingzhe', 'wangjuncheng'];
   const ZHANGDIE_PASSIVE = { atkPct: 14, apPct: 14 };
   const CHEN_PASSIVE = { skillPct: 14, apPct: 14 };
 
@@ -366,6 +407,36 @@
       ]
     },
     {
+      id: 'class_1', kind: 'class', cls: 1, name: '1班', icon: '01', color: '#fca5a5',
+      thresholds: [2],
+      tiers: [{ name: '启明班', desc: '1班老师 最大生命 +10%，攻击力 +10%', cls: { hpPct: 10, atkPct: 10 } }]
+    },
+    {
+      id: 'class_2', kind: 'class', cls: 2, name: '2班', icon: '02', color: '#93c5fd',
+      thresholds: [2],
+      tiers: [{ name: '知行班', desc: '2班老师 法术强度 +12%，攻击速度 +8%', cls: { apPct: 12, asPct: 8 } }]
+    },
+    {
+      id: 'class_3', kind: 'class', cls: 3, name: '3班', icon: '03', color: '#86efac',
+      thresholds: [2],
+      tiers: [{ name: '青禾班', desc: '3班老师 最大生命 +12%，受到伤害 -4%', cls: { hpPct: 12, dmgReducePct: 4 } }]
+    },
+    {
+      id: 'class_4', kind: 'class', cls: 4, name: '4班', icon: '04', color: '#c4b5fd',
+      thresholds: [2],
+      tiers: [{ name: '云帆班', desc: '4班老师 攻击速度 +12%，最终伤害 +3%', cls: { asPct: 12, finalPct: 3 } }]
+    },
+    {
+      id: 'class_5', kind: 'class', cls: 5, name: '5班', icon: '05', color: '#fcd34d',
+      thresholds: [2],
+      tiers: [{ name: '星火班', desc: '5班老师 攻击力 +12%，最终伤害 +3%', cls: { atkPct: 12, finalPct: 3 } }]
+    },
+    {
+      id: 'class_7', kind: 'class', cls: 7, name: '7班', icon: '07', color: '#f9a8d4',
+      thresholds: [2],
+      tiers: [{ name: '凌云班', desc: '7班老师 法术强度 +10%，每秒回复 1.5% 最大生命', cls: { apPct: 10, regenPct: 1.5 } }]
+    },
+    {
       id: 'class_6', kind: 'class', cls: 6, name: '6班', icon: '06', color: '#fda4af',
       thresholds: [2],
       tiers: [{ name: '活力班', desc: '6班老师 最大生命 +15%，攻击力 +15%，受到伤害 -5%', cls: { hpPct: 15, atkPct: 15, dmgReducePct: 5 } }]
@@ -380,9 +451,10 @@
     },
     {
       id: 'class_8', kind: 'class', cls: 8, name: '8班', icon: '08', color: '#a78bfa',
-      thresholds: [2],
+      thresholds: [2, 3],
       tiers: [
-        { name: '8班·求索', desc: '8班老师 最大生命 +15%，攻击力 +12%', cls: { hpPct: 15, atkPct: 12 } }
+        { name: '8班·求索', desc: '8班老师 最大生命 +15%，攻击力 +12%', cls: { hpPct: 15, atkPct: 12 } },
+        { name: '8班·破茧', desc: '8班老师 最大生命 +28%，攻击力 +22%，最终伤害 +5%', cls: { hpPct: 28, atkPct: 22, finalPct: 5 } }
       ]
     },
     {
@@ -448,6 +520,13 @@
 
   function getBook(bookId) {
     return BOOKS.find((b) => b.id === bookId) || null;
+  }
+
+  /** 兼容旧版单个 bookId 和新版 bookIds 数组；每个单位最多穿戴 MAX_BOOKS_PER_UNIT 本 */
+  function unitBookIds(unit) {
+    if (!unit) return [];
+    if (Array.isArray(unit.bookIds)) return unit.bookIds.slice(0, MAX_BOOKS_PER_UNIT);
+    return unit.bookId ? [unit.bookId] : [];
   }
 
   function computeBookMods(bookIds) {
@@ -686,7 +765,11 @@
 
   // ---------- 单位 / 布阵工具 ----------
   function cloneUnits(units) {
-    return (units || []).map((u) => Object.assign({}, u, { pos: u.pos.slice() }));
+    return (units || []).map((u) => {
+      const c = Object.assign({}, u, { pos: u.pos.slice(), bookIds: unitBookIds(u) });
+      delete c.bookId;
+      return c;
+    });
   }
 
   function boardUnitsOf(units) {
@@ -756,7 +839,7 @@
           const onBench = arr.filter((u) => u.zone === 'bench').sort((a, b) => a.pos[0] - b.pos[0]);
           const survivor = onBoard[0] || onBench[0];
           const others = arr.filter((u) => u !== survivor).slice(0, 2);
-          for (const o of others) if (o.bookId) removedBooks.push(o.bookId);
+          for (const o of others) for (const bid of unitBookIds(o)) removedBooks.push(bid);
           list = list.filter((u) => others.indexOf(u) < 0);
           survivor.star = star + 1;
           upgraded = true;
@@ -780,16 +863,16 @@
     let added = null;
     if (boardCount < level) {
       const cell = findAutoCell(list, heroId);
-      if (cell) added = { uid, heroId, star: 1, zone: 'board', pos: [cell.r, cell.c] };
+      if (cell) added = { uid, heroId, star: 1, zone: 'board', pos: [cell.r, cell.c], bookIds: [] };
     }
     if (!added) {
       const bi = firstFreeBenchIndex(list);
-      if (bi >= 0) added = { uid, heroId, star: 1, zone: 'bench', pos: [bi] };
+      if (bi >= 0) added = { uid, heroId, star: 1, zone: 'bench', pos: [bi], bookIds: [] };
       else {
         // 备战席已满：只有能立刻三合一时才允许购入
         const pairs = list.filter((u) => u.heroId === heroId && u.star === 1).length;
         if (pairs < 2) return { ok: false, reason: '备战席已满' };
-        added = { uid, heroId, star: 1, zone: 'bench', pos: [BENCH_SIZE] };
+        added = { uid, heroId, star: 1, zone: 'bench', pos: [BENCH_SIZE], bookIds: [] };
       }
     }
     list.push(added);
@@ -891,8 +974,14 @@
       const base = baseStatsAtStar(u.heroId, u.star);
       const total = emptyMods();
       addMods(total, teamMods);
-      const book = u.bookId ? getBook(u.bookId) : null;
-      if (book && book.team) addMods(total, book.team);
+      const bookIds = unitBookIds(u);
+      let revivePct = 0;
+      for (const bid of bookIds) {
+        const book = getBook(bid);
+        if (!book) continue;
+        if (book.team) addMods(total, book.team);
+        revivePct += book.revivePct || 0;
+      }
       for (const c of effectiveClassesFor(hero, boardHeroes)) if (synergy.classMods[c]) addMods(total, synergy.classMods[c]);
       const maxHp = Math.max(1, Math.round(base.hp * (1 + total.hpPct / 100)));
       const atk = Math.max(1, Math.round(base.atk * (1 + total.atkPct / 100)));
@@ -912,10 +1001,11 @@
         dmgReduce: Math.min(60, total.dmgReducePct) / 100,
         regenPct: Math.max(0, total.regenPct),
         executePct: hero.executePct ? hero.executePct[si] : 0,
-        bookId: u.bookId || null,
-        revivePct: book && book.revivePct ? book.revivePct : 0,
+        bookIds,
+        revivePct,
         revived: false,
         isClone: false,
+        stats: { dmgDealt: 0, dmgTaken: 0, heal: 0 },
         shield: 0, shieldUntil: 0, stunUntil: 0, silenceUntil: 0,
         atkDownPct: 0, atkDownUntil: 0, asDownPct: 0, asDownUntil: 0, asUpPct: 0, asUpUntil: 0,
         atkCd: 0, moveCd: 0, alive: true,
@@ -967,7 +1057,8 @@
           dmgReduce: src.dmgReduce,
           regenPct: src.regenPct,
           executePct: src.executePct,
-          bookId: null, revivePct: 0, revived: false,
+          bookIds: [], revivePct: 0, revived: false,
+          stats: { dmgDealt: 0, dmgTaken: 0, heal: 0 },
           shield: 0, shieldUntil: 0, stunUntil: 0, silenceUntil: 0,
           atkDownPct: 0, atkDownUntil: 0, asDownPct: 0, asDownUntil: 0, asUpPct: 0, asUpUntil: 0,
           atkCd: 0, moveCd: 0, alive: true,
@@ -1000,12 +1091,16 @@
     const round = opts.round || 1;
     const rng = mulberry32((seed ^ Math.imul(round, 2654435761)) >>> 0);
     const units = [];
-    for (const side of [0, 1]) for (const u of teams[side] || []) units.push(Object.assign({}, u, { meta: Object.assign({}, u.meta) }));
+    for (const side of [0, 1]) for (const u of teams[side] || []) units.push(Object.assign({}, u, { meta: Object.assign({}, u.meta), bookIds: (u.bookIds || []).slice(), stats: { dmgDealt: 0, dmgTaken: 0, heal: 0 } }));
 
     const meta = units.map((u) => Object.assign({}, u.meta));
     const events = [];
     const frames = [];
     const byUid = new Map(units.map((u) => [u.uid, u]));
+    const statsOf = () => units.map((u) => ({
+      uid: u.uid, side: u.side, heroId: u.heroId, star: u.star, name: u.name, isClone: !!u.isClone,
+      dmgDealt: Math.round(u.stats.dmgDealt), dmgTaken: Math.round(u.stats.dmgTaken), heal: Math.round(u.stats.heal)
+    }));
 
     function snapshot(t) {
       const arr = [];
@@ -1022,7 +1117,7 @@
       frames.push(snapshot(0));
       const winner = a0 > 0 ? 0 : (a1 > 0 ? 1 : null);
       return {
-        seed, round, durationMs: 800, frames, events, meta, winner, timedOut: false,
+        seed, round, durationMs: 800, frames, events, meta, winner, timedOut: false, stats: statsOf(),
         survivors: units.filter((u) => u.alive).map((u) => ({ side: u.side, uid: u.uid, heroId: u.heroId, star: u.star, clone: !!u.isClone }))
       };
     }
@@ -1099,6 +1194,8 @@
       const hpBefore = target.hp;
       target.hp = Math.max(0, target.hp - remaining);
       const actual = (hpBefore - target.hp) + (amount - remaining);
+      if (source && source.stats) source.stats.dmgDealt += actual;
+      if (target.stats) target.stats.dmgTaken += actual;
       emit({ type: 'dmg', uid: target.uid, r: target.r, c: target.c, amt: actual || amount, dtype });
       if (target.hp <= 0) {
         finishDeath(target, false);
@@ -1115,6 +1212,8 @@
       if (pct <= 0) return false;
       if (target.hp > target.maxHp * pct / 100 + 1e-9) return false;
       const amt = Math.round(target.hp + (target.shield || 0));
+      if (attacker.stats) attacker.stats.dmgDealt += target.hp;
+      if (target.stats) target.stats.dmgTaken += target.hp;
       emit({ type: 'execute', src: attacker.uid, uid: target.uid, r: target.r, c: target.c, pct, amt });
       finishDeath(target, true);
       return true;
@@ -1270,7 +1369,10 @@
             const before = t.hp;
             t.hp = Math.min(t.maxHp, t.hp + healAmt);
             const restored = Math.round(t.hp - before);
-            if (restored > 0) emit({ type: 'heal', uid: t.uid, r: t.r, c: t.c, amt: restored });
+            if (restored > 0) {
+              if (caster.stats) caster.stats.heal += restored;
+              emit({ type: 'heal', uid: t.uid, r: t.r, c: t.c, amt: restored });
+            }
             const shieldAmt = Math.round(val('shield') * caster.ap * caster.skillMult);
             t.shield = Math.max(t.shield || 0, shieldAmt);
             t.shieldUntil = time + 4;
@@ -1324,7 +1426,10 @@
             const before = caster.hp;
             caster.hp = Math.min(caster.maxHp, caster.hp + healAmt);
             const restored = Math.round(caster.hp - before);
-            if (restored > 0) emit({ type: 'heal', uid: caster.uid, r: caster.r, c: caster.c, amt: restored });
+            if (restored > 0) {
+              if (caster.stats) caster.stats.heal += restored;
+              emit({ type: 'heal', uid: caster.uid, r: caster.r, c: caster.c, amt: restored });
+            }
             emitStatus(caster, '同化');
           }
           break;
@@ -1443,6 +1548,47 @@
           }
           break;
         }
+        case 'nanyang': {
+          const target = nearestEnemy(caster);
+          if (!target) return false;
+          emitSkill('single', { targets: [posOf(target)] });
+          magicDamage(caster, target, val('dmg'), time);
+          if (target.alive) {
+            target.asDownPct = Math.max(time < target.asDownUntil ? target.asDownPct : 0, val('asDown'));
+            target.asDownUntil = time + val('dur');
+            emitStatus(target, '攻速降低');
+          }
+          break;
+        }
+        case 'xuran': {
+          const picks = enemies.slice().sort((a, b) => (cheb(a, caster) - cheb(b, caster)) || (a.hp - b.hp) || (a.uid < b.uid ? -1 : 1)).slice(0, Math.min(val('hits'), enemies.length));
+          emitSkill('multi', { targets: picks.map(posOf) });
+          for (const t of picks) if (t.alive) magicDamage(caster, t, val('dmg'), time);
+          break;
+        }
+        case 'chenkai': {
+          const target = nearestEnemy(caster);
+          if (!target) return false;
+          const center = { r: target.r, c: target.c };
+          const victims = enemies.filter((e) => cheb(center, e) <= 1);
+          emitSkill('aoe', { center: posOf(center), radius: 1, targets: victims.map(posOf) });
+          for (const t of victims) if (t.alive) magicDamage(caster, t, val('dmg'), time);
+          break;
+        }
+        case 'yangkun': {
+          const picks = enemies.slice().sort((a, b) => (cheb(a, caster) - cheb(b, caster)) || (a.hp - b.hp) || (a.uid < b.uid ? -1 : 1)).slice(0, Math.min(val('hits'), enemies.length));
+          emitSkill('multi', { targets: picks.map(posOf) });
+          for (const t of picks) {
+            if (!t.alive) continue;
+            magicDamage(caster, t, val('dmg'), time);
+            if (t.alive) {
+              t.asDownPct = Math.max(time < t.asDownUntil ? t.asDownPct : 0, val('asDown'));
+              t.asDownUntil = time + val('dur');
+              emitStatus(t, '攻速降低');
+            }
+          }
+          break;
+        }
         case 'chenmengwei': {
           // 因材施教：单体高伤 + 攻击降低 + 沉默 + 为残血友方加护盾
           const target = nearestEnemy(caster);
@@ -1536,6 +1682,7 @@
         if (!u.alive || !(u.regenPct > 0) || u.hp >= u.maxHp) continue;
         const before = u.hp;
         u.hp = Math.min(u.maxHp, u.hp + u.maxHp * (u.regenPct / 100) * dt);
+        if (u.stats) u.stats.heal += (u.hp - before);
         u._regenAcc = (u._regenAcc || 0) + (u.hp - before);
         if (tick % 10 === 0 && u._regenAcc >= 1) {
           const amt = Math.round(u._regenAcc);
@@ -1584,7 +1731,7 @@
     return {
       seed, round,
       durationMs: Math.max(800, endTick * TICK_MS),
-      frames, events, meta, winner, timedOut,
+      frames, events, meta, winner, timedOut, stats: statsOf(),
       survivors: units.filter((u) => u.alive).map((u) => ({ side: u.side, uid: u.uid, heroId: u.heroId, star: u.star, clone: !!u.isClone }))
     };
   }
@@ -1600,12 +1747,12 @@
   return {
     // 常量
     TICK_MS, FRAME_STEP, MAX_TICKS, MAX_ROUNDS, MAX_LEVEL, START_LEVEL, START_GOLD, START_HP,
-    BENCH_SIZE, MAX_BOOKS, BOARD_ROWS, BOARD_COLS, XP_NEEDED, SHOP_ODDS, WIN_BONUS_GOLD, WIN_STREAK_EXTRA_GOLD, SUBJECTS, HEROES, HERO_ORDER, TRAITS, BOOKS,
+    BENCH_SIZE, MAX_BOOKS, MAX_BOOKS_PER_UNIT, BOARD_ROWS, BOARD_COLS, XP_NEEDED, SHOP_ODDS, WIN_BONUS_GOLD, WIN_STREAK_EXTRA_GOLD, SUBJECTS, HEROES, HERO_ORDER, TRAITS, BOOKS,
     // 数据查询
     getHero, getTrait, getBook, skillText, baseStatsAtStar, xpNeeded, gainXp, streakBonus, calcIncome,
     getShopOdds, rollShop, sellValue,
     // 羁绊 / 装备
-    computeSynergy, effectiveClassesFor, majorityClass, sixBondCount, computeBookMods,
+    computeSynergy, effectiveClassesFor, majorityClass, sixBondCount, computeBookMods, unitBookIds,
     // 单位/布阵
     cloneUnits, boardUnitsOf, benchUnitsOf, findUnit, unitPower, combineUnits, acquireUnit, wouldUpgrade,
     autoArrange, fillBoard,
