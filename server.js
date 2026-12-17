@@ -260,12 +260,12 @@ function makePlayer(slot, name, token, opts) {
     slot, name, token, peer: null, connected: false, bot: false, botTimer: null,
     hp: E.START_HP, gold: E.START_GOLD, level: E.START_LEVEL, xp: 0, streak: 0,
     units: [], shop: [], ready: false, rematch: false, lastIncome: null, freeRefresh: 0,
-    shopLocked: false, books: []
+    shopLocked: false, books: [], equipSelect: null
   }, opts || {});
 }
-function makeRoom(code, practice) {
+function makeRoom(code, practice, mode) {
   return {
-    code, practice, createdAt: Date.now(), lastActivity: Date.now(),
+    code, practice, mode: E.normalizeMode(mode), createdAt: Date.now(), lastActivity: Date.now(),
     phase: 'lobby', round: 0, players: [null, null], hostSlot: 0,
     timer: null, deadline: 0, prepMs: 0, battle: null, rematchVotes: new Set()
   };
@@ -539,7 +539,11 @@ function privatePlayer(p) {
     connected: !!p.connected, bot: !!p.bot,
     units: E.cloneUnits(p.units), shop: p.shop.slice(), lastIncome: p.lastIncome || null,
     freeRefresh: p.freeRefresh || 0, shopLocked: !!p.shopLocked, books: (p.books || []).slice(),
-    booksMax: E.MAX_BOOKS, booksPerUnit: E.MAX_BOOKS_PER_UNIT, lastBattle: p.lastBattle || null
+    booksMax: E.MAX_BOOKS, booksPerUnit: E.MAX_BOOKS_PER_UNIT, lastBattle: p.lastBattle || null,
+    equipSelect: p.equipSelect ? {
+      round: p.equipSelect.round, offers: p.equipSelect.offers.slice(),
+      freeRefreshUsed: !!p.equipSelect.freeRefreshUsed, picked: !!p.equipSelect.picked
+    } : null
   };
 }
 function makeState(room, p) {
@@ -549,8 +553,10 @@ function makeState(room, p) {
     phase: room.phase,
     roomCode: room.code,
     practice: room.practice,
+    mode: room.mode,
+    modeName: E.getMode(room.mode).name,
+    needCopies: E.getMode(room.mode).copiesToUpgrade,
     round: room.round,
-    maxRounds: E.MAX_ROUNDS,
     youSlot: p.slot,
     deadline: room.deadline || 0,
     prepMs: room.prepMs || 0,
@@ -574,6 +580,7 @@ function sendLobby(room) {
     if (!p || !p.peer) continue;
     send(p.peer, {
       type: 'lobby', roomCode: room.code, youSlot: p.slot, practice: room.practice,
+      mode: room.mode, modeName: E.getMode(room.mode).name,
       players, canStart: !room.practice && players.length === 2 && players.every((x) => x.connected)
     });
   }
@@ -583,16 +590,12 @@ function sendGameOver(room) {
   const alive = room.players.filter((p) => p && p.hp > 0);
   let winner = null;
   if (alive.length === 1) winner = alive[0].slot;
-  else if (room.round >= E.MAX_ROUNDS) {
-    const sorted = room.players.filter(Boolean).slice().sort((a, b) => b.hp - a.hp);
-    if (sorted.length >= 2 && sorted[0].hp > sorted[1].hp) winner = sorted[0].slot;
-  }
   for (const p of room.players) {
     if (!p || !p.peer) continue;
     send(p.peer, {
       type: 'gameover', roomCode: room.code, youSlot: p.slot, winner,
-      draw: winner === null, round: room.round, maxRounds: E.MAX_ROUNDS,
-      reason: winner === null ? 'draw' : (alive.length === 1 ? 'eliminated' : 'rounds'),
+      draw: winner === null, round: room.round, mode: room.mode, modeName: E.getMode(room.mode).name,
+      reason: winner === null ? 'draw' : 'eliminated',
       players
     });
   }
@@ -628,7 +631,7 @@ function resetForNewGame(room) {
     p.hp = E.START_HP; p.gold = E.START_GOLD; p.level = E.START_LEVEL; p.xp = 0;
     p.streak = 0; p.units = []; p.shop = E.rollShop(E.START_LEVEL, Math.random, room.round); p.ready = false;
     p.rematch = false; p.lastIncome = null; p.freeRefresh = 0; p.lastBattle = null;
-    p.shopLocked = false; p.books = [];
+    p.shopLocked = false; p.books = []; p.equipSelect = null;
   }
 }
 
@@ -648,10 +651,15 @@ function beginPrep(room, prepMsRaw) {
   for (const p of room.players) {
     if (!p) continue;
     if (p.bot) {
+      p.equipSelect = null;
       botPrep(room, p);
       p.ready = true;
     } else {
       p.ready = false;
+      // 每 3 轮出现一次免费装备选择；未选择的窗口会一直保留到被下一次窗口替换
+      if (room.round % 3 === 0) {
+        p.equipSelect = { round: room.round, offers: E.rollEquipmentOffers(Math.random), freeRefreshUsed: false, picked: false };
+      }
     }
   }
   touch(room);
@@ -745,7 +753,6 @@ function finalizeBattle(room) {
   const alive = players.filter((p) => p.hp > 0);
   let gameOver = false;
   if (alive.length <= 1) gameOver = true;
-  else if (room.round >= E.MAX_ROUNDS) gameOver = true;
   if (gameOver) {
     room.phase = 'gameover';
     room.deadline = 0;
@@ -834,7 +841,7 @@ function bestShopPick(room, p) {
     if (!heroId) continue;
     const cost = E.HEROES[heroId].cost;
     if (cost > p.gold) continue;
-    if (E.wouldUpgrade(p.units, heroId, p.level)) return i;
+    if (E.wouldUpgrade(p.units, heroId, p.level, E.needCopies(room.mode))) return i;
     const owned = p.units.some((u) => u.heroId === heroId);
     if (owned || p.units.length < p.level + 3) return i;
   }
@@ -864,7 +871,7 @@ function botPrep(room, p) {
     const heroId = p.shop[idx];
     const cost = E.HEROES[heroId].cost;
     if (cost > p.gold) break;
-    const res = E.acquireUnit(p.units, heroId, p.level, newUid());
+    const res = E.acquireUnit(p.units, heroId, p.level, newUid(), E.needCopies(room.mode));
     if (!res.ok) break;
     p.gold -= cost; p.units = res.units; p.shop[idx] = null;
   }
@@ -878,7 +885,7 @@ function botPrep(room, p) {
       if (idx < 0) break;
       const heroId = p.shop[idx], cost = E.HEROES[heroId].cost;
       if (cost > p.gold) break;
-      const res = E.acquireUnit(p.units, heroId, p.level, newUid());
+      const res = E.acquireUnit(p.units, heroId, p.level, newUid(), E.needCopies(room.mode));
       if (!res.ok) break;
       p.gold -= cost; p.units = res.units; p.shop[idx] = null;
     }
@@ -960,7 +967,9 @@ function handleMessage(peer, msg) {
     if (t === 'buy') return onBuy(room, player, peer, msg);
     if (t === 'sell') return onSell(room, player, peer, msg);
     if (t === 'lockShop') return onLock(room, player, peer, msg);
-    if (t === 'buyBook') return onBuyBook(room, player, peer, msg);
+    if (t === 'pickEquipment') return onPickEquipment(room, player, peer, msg);
+    if (t === 'refreshEquipment') return onRefreshEquipment(room, player, peer);
+    if (t === 'buyBook') return reject(peer, '购买装备功能已取消：每 3 轮会自动出现免费装备选择');
     if (t === 'equipBook') return onEquipBook(room, player, peer, msg);
     if (t === 'unequipBook') return onUnequipBook(room, player, peer, msg);
     return;
@@ -969,7 +978,9 @@ function handleMessage(peer, msg) {
   if (t === 'buy') return onBuy(room, player, peer, msg);
   if (t === 'refresh') return onRefresh(room, player, peer);
   if (t === 'lockShop') return onLock(room, player, peer, msg);
-  if (t === 'buyBook') return onBuyBook(room, player, peer, msg);
+  if (t === 'pickEquipment') return onPickEquipment(room, player, peer, msg);
+  if (t === 'refreshEquipment') return onRefreshEquipment(room, player, peer);
+  if (t === 'buyBook') return reject(peer, '购买装备功能已取消：每 3 轮会自动出现免费装备选择');
   if (t === 'equipBook') return onEquipBook(room, player, peer, msg);
   if (t === 'unequipBook') return onUnequipBook(room, player, peer, msg);
   if (t === 'buyXp') return onBuyXp(room, player, peer);
@@ -990,13 +1001,13 @@ function handleMessage(peer, msg) {
 function onCreate(peer, msg) {
   if (peer.room) detachPeer(peer);
   const code = newRoomCode();
-  const room = makeRoom(code, false);
+  const room = makeRoom(code, false, msg.mode);
   const p = makePlayer(0, cleanName(msg.name), newToken());
   room.players[0] = p;
   rooms.set(code, room);
   attachPeer(peer, room, p);
   log('房间 ' + code + ' 创建，房主 ' + p.name);
-  send(peer, { type: 'welcome', roomCode: code, token: p.token, youSlot: 0, practice: false });
+  send(peer, { type: 'welcome', roomCode: code, token: p.token, youSlot: 0, practice: false, mode: room.mode });
   sendLobby(room);
 }
 
@@ -1017,7 +1028,7 @@ function onJoin(peer, msg) {
   room.players[1] = p;
   attachPeer(peer, room, p);
   log('房间 ' + code + ' 加入 ' + p.name);
-  send(peer, { type: 'welcome', roomCode: code, token: p.token, youSlot: 1, practice: false });
+  send(peer, { type: 'welcome', roomCode: code, token: p.token, youSlot: 1, practice: false, mode: room.mode });
   notifyRoom(room, p.name + ' 加入了房间', 1);
   sendLobby(room);
 }
@@ -1025,14 +1036,14 @@ function onJoin(peer, msg) {
 function onPractice(peer, msg) {
   if (peer.room) detachPeer(peer);
   const code = newRoomCode();
-  const room = makeRoom(code, true);
+  const room = makeRoom(code, true, msg.mode);
   const p0 = makePlayer(0, cleanName(msg.name), newToken());
   const bot = makePlayer(1, 'AI 老师', null, { bot: true, connected: false });
   room.players[0] = p0; room.players[1] = bot;
   rooms.set(code, room);
   attachPeer(peer, room, p0);
   log('练习模式 ' + code + ' 玩家 ' + p0.name);
-  send(peer, { type: 'welcome', roomCode: code, token: p0.token, youSlot: 0, practice: true });
+  send(peer, { type: 'welcome', roomCode: code, token: p0.token, youSlot: 0, practice: true, mode: room.mode });
   startGame(room);
 }
 
@@ -1053,7 +1064,7 @@ function onResume(peer, msg) {
   }
   attachPeer(peer, room, p);
   touch(room);
-  send(peer, { type: 'welcome', roomCode: code, token: p.token, youSlot: p.slot, practice: room.practice, resumed: true });
+  send(peer, { type: 'welcome', roomCode: code, token: p.token, youSlot: p.slot, practice: room.practice, resumed: true, mode: room.mode });
   if (room.phase === 'lobby') { sendLobby(room); return; }
   sendStateTo(room, p);
   if (room.phase === 'battle' && room.battle) {
@@ -1077,7 +1088,7 @@ function onBuy(room, player, peer, msg) {
   const hero = E.HEROES[heroId];
   if (!hero) return reject(peer, '未知老师');
   if (player.gold < hero.cost) return reject(peer, '金币不足');
-  const res = E.acquireUnit(player.units, heroId, player.level, newUid());
+  const res = E.acquireUnit(player.units, heroId, player.level, newUid(), E.needCopies(room.mode));
   if (!res.ok) return reject(peer, res.reason || '无法购买');
   player.gold -= hero.cost;
   player.units = res.units;
@@ -1101,17 +1112,33 @@ function ensureUnitBooks(unit) {
   return unit.bookIds;
 }
 
-function onBuyBook(room, player, peer, msg) {
-  const book = E.getBook(String(msg.bookId || ''));
-  if (!book) return reject(peer, '未知的书籍');
+function onPickEquipment(room, player, peer, msg) {
+  const sel = player.equipSelect;
+  if (!sel || sel.picked) return reject(peer, '当前没有可选择的装备');
+  const id = String(msg.bookId || '');
+  const book = E.getBook(id);
+  if (!book) return reject(peer, '未知的装备');
+  if (!sel.offers.includes(id)) return reject(peer, '这件装备不在本轮选择中');
   const books = player.books || (player.books = []);
   const owned = books.length + player.units.reduce((n, u) => n + E.unitBookIds(u).length, 0);
-  if (owned >= E.MAX_BOOKS) return reject(peer, '藏书已满（最多 ' + E.MAX_BOOKS + ' 本，已被老师穿戴的书也计入）');
-  if (player.gold < book.cost) return reject(peer, '金币不足（' + book.name + ' 需要 ' + book.cost + ' 金币）');
-  player.gold -= book.cost;
-  books.push(book.id);
+  if (owned >= E.MAX_BOOKS) return reject(peer, '装备已满（最多 ' + E.MAX_BOOKS + ' 件）');
+  books.push(id);
+  sel.picked = true;
   broadcastState(room);
-  reject(peer, '已购入《' + book.name + '》：关闭藏书阁后，点击己方老师即可穿戴（每位老师最多穿戴 ' + E.MAX_BOOKS_PER_UNIT + ' 本）');
+  reject(peer, '已获得《' + book.name + '》：在装备栏点击老师即可穿戴（每位老师最多 ' + E.MAX_BOOKS_PER_UNIT + ' 件）');
+}
+
+function onRefreshEquipment(room, player, peer) {
+  const sel = player.equipSelect;
+  if (!sel || sel.picked) return reject(peer, '当前没有可刷新的装备选择');
+  if (sel.freeRefreshUsed) {
+    if (player.gold < 2) return reject(peer, '金币不足（刷新装备选择需要 2 金币）');
+    player.gold -= 2;
+  } else {
+    sel.freeRefreshUsed = true;
+  }
+  sel.offers = E.rollEquipmentOffers(Math.random);
+  broadcastState(room);
 }
 
 function onEquipBook(room, player, peer, msg) {
@@ -1120,12 +1147,12 @@ function onEquipBook(room, player, peer, msg) {
   const unit = player.units.find((u) => u.uid === uid);
   if (!unit) return reject(peer, '找不到该老师');
   const book = E.getBook(bookId);
-  if (!book) return reject(peer, '未知的书籍');
+  if (!book) return reject(peer, '未知的装备');
   const bookIds = ensureUnitBooks(unit);
-  if (bookIds.length >= E.MAX_BOOKS_PER_UNIT) return reject(peer, '每位老师最多穿戴 ' + E.MAX_BOOKS_PER_UNIT + ' 本书，请先卸下一本');
+  if (bookIds.length >= E.MAX_BOOKS_PER_UNIT) return reject(peer, '每位老师最多穿戴 ' + E.MAX_BOOKS_PER_UNIT + ' 件装备，请先卸下一件');
   const books = player.books || (player.books = []);
   const bi = books.indexOf(bookId);
-  if (bi < 0) return reject(peer, '藏书阁里没有这本未穿戴的书');
+  if (bi < 0) return reject(peer, '装备栏里没有这件未穿戴的装备');
   books.splice(bi, 1);
   bookIds.push(bookId);
   broadcastState(room);
@@ -1137,16 +1164,16 @@ function onUnequipBook(room, player, peer, msg) {
   const unit = player.units.find((u) => u.uid === uid);
   if (!unit) return reject(peer, '找不到该老师');
   const bookIds = ensureUnitBooks(unit);
-  if (!bookIds.length) return reject(peer, '这位老师没有穿戴书籍');
+  if (!bookIds.length) return reject(peer, '这位老师没有穿戴装备');
   const wantId = msg.bookId ? String(msg.bookId) : '';
   const bi = wantId ? bookIds.indexOf(wantId) : bookIds.length - 1;
-  if (bi < 0) return reject(peer, '这位老师没有穿戴这本书');
+  if (bi < 0) return reject(peer, '这位老师没有穿戴这件装备');
   const oldId = bookIds.splice(bi, 1)[0];
   const books = player.books || (player.books = []);
   books.push(oldId);
   const old = E.getBook(oldId);
   broadcastState(room);
-  reject(peer, '已卸下《' + (old ? old.name : '书籍') + '》，书籍已放回藏书阁');
+  reject(peer, '已卸下《' + (old ? old.name : '装备') + '》，装备已放回装备栏');
 }
 
 function onRefresh(room, player, peer) {
@@ -1177,7 +1204,7 @@ function onSell(room, player, peer, msg) {
   const idx = player.units.findIndex((u) => u.uid === uid);
   if (idx < 0) return reject(peer, '找不到该老师');
   const u = player.units[idx];
-  const value = E.sellValue(u.heroId, u.star);
+  const value = E.sellValue(u.heroId, u.star, E.needCopies(room.mode));
   player.gold += value;
   const heldBooks = E.unitBookIds(u);
   if (heldBooks.length) {

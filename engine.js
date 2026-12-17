@@ -13,14 +13,33 @@
   const TICK_MS = 100;
   const FRAME_STEP = 2;
   const MAX_TICKS = 300;          // 单场战斗最多 30 秒
-  const MAX_ROUNDS = 18;
   const MAX_LEVEL = 8;
   const START_LEVEL = 2;
   const START_GOLD = 8;
   const START_HP = 100;
   const BENCH_SIZE = 9;
-  const MAX_BOOKS = 6;
+  // 不设总持有上限，只保留每位老师最多穿戴 2 件
+  const MAX_BOOKS = 99;
   const MAX_BOOKS_PER_UNIT = 2;
+  // ---------- 对战模式 ----------
+  // 正常对战：3 张同名同星合成升星；快速对战：2 张同名同星即可升星
+  const MODES = {
+    normal: { id: 'normal', name: '正常对战', copiesToUpgrade: 3 },
+    quick: { id: 'quick', name: '快速对战', copiesToUpgrade: 2 }
+  };
+  function normalizeMode(mode) {
+    return String(mode == null ? '' : mode).trim().toLowerCase() === 'quick' ? 'quick' : 'normal';
+  }
+  function getMode(mode) {
+    return MODES[normalizeMode(mode)];
+  }
+  // 接受模式字符串或直接给张数；默认 3 张
+  function needCopies(modeOrCopies) {
+    if (modeOrCopies === 'quick') return 2;
+    if (modeOrCopies === 'normal') return 3;
+    const n = Number(modeOrCopies);
+    return n === 2 ? 2 : 3;
+  }
   const BOARD_ROWS = 4;
   const BOARD_COLS = 7;
   const XP_NEEDED = { 2: 4, 3: 6, 4: 8, 5: 10, 6: 12, 7: 14 };
@@ -54,15 +73,16 @@
     '管理': { key: 'admin', short: '管', icon: '管', color: '#ffd166' }
   };
 
-  // ---------- 学科装备（书籍）：只能穿戴给一名老师，增益只对穿戴者生效 ----------
+  // ---------- 装备：每 3 轮出现一次选择机会，全部免费；每位老师最多穿戴 2 件 ----------
+  // 这里的 BOOKS 为固定装备池；动态装备由 getBook('omni:学科') / getBook('sub:班级') 生成。
   const BOOKS = [
-    { id: 'wenxin', subject: '语文', name: '墨韵文心录', icon: '墨', cost: 2, desc: '文以载道。穿戴者法术强度 +12%，最终伤害 +3%。', team: { apPct: 12, finalPct: 3 } },
-    { id: 'tianyuan', subject: '数学', name: '天元算经', icon: '筹', cost: 2, desc: '以算驭战。穿戴者技能伤害 +10%，受到伤害 -4%。', team: { skillPct: 10, dmgReducePct: 4 } },
-    { id: 'wanling', subject: '英语', name: '万国声律志', icon: '律', cost: 2, desc: '声入心通。穿戴者攻击速度 +12%，最终伤害 +3%。', team: { asPct: 12, finalPct: 3 } },
-    { id: 'gewu', subject: '物理', name: '格物致知篇', icon: '格', cost: 2, desc: '即物穷理。穿戴者攻击力 +14%，最终伤害 +4%。', team: { atkPct: 14, finalPct: 4 } },
-    { id: 'lianhua', subject: '化学', name: '炼化手札', icon: '炼', cost: 2, desc: '变化无穷。穿戴者法术强度 +12%，每秒回复 1.5% 最大生命。', team: { apPct: 12, regenPct: 1.5 } },
-    { id: 'shengsheng', subject: '生物', name: '生生不息图', icon: '生', cost: 2, desc: '万物并育。穿戴者最大生命 +12%，每秒回复 1.5% 最大生命。', team: { hpPct: 12, regenPct: 1.5 } },
-    { id: 'shikong', subject: '通用', name: '时空逆转书', icon: '逆', cost: 6, desc: '逆转时空。穿戴者首次阵亡时，以 40% 最大生命复活一次。', team: {}, revivePct: 40 }
+    { id: 'wenxin', subject: '语文', name: '墨韵文心录', icon: '墨', cost: 0, desc: '文以载道。穿戴者法术强度 +12%，最终伤害 +3%。', team: { apPct: 12, finalPct: 3 } },
+    { id: 'tianyuan', subject: '数学', name: '天元算经', icon: '筹', cost: 0, desc: '以算驭战。穿戴者技能伤害 +10%，受到伤害 -4%。', team: { skillPct: 10, dmgReducePct: 4 } },
+    { id: 'wanling', subject: '英语', name: '万国声律志', icon: '律', cost: 0, desc: '声入心通。穿戴者攻击速度 +12%，最终伤害 +3%。', team: { asPct: 12, finalPct: 3 } },
+    { id: 'gewu', subject: '物理', name: '格物致知篇', icon: '格', cost: 0, desc: '即物穷理。穿戴者攻击力 +14%，最终伤害 +4%。', team: { atkPct: 14, finalPct: 4 } },
+    { id: 'lianhua', subject: '化学', name: '炼化手札', icon: '炼', cost: 0, desc: '变化无穷。穿戴者法术强度 +12%，每秒回复 1.5% 最大生命。', team: { apPct: 12, regenPct: 1.5 } },
+    { id: 'shengsheng', subject: '生物', name: '生生不息图', icon: '生', cost: 0, desc: '万物并育。穿戴者最大生命 +12%，每秒回复 1.5% 最大生命。', team: { hpPct: 12, regenPct: 1.5 } },
+    { id: 'shikong', subject: '通用', name: '时空逆转书', icon: '逆', cost: 0, desc: '逆转时空。穿戴者首次阵亡时，以 40% 最大生命复活一次。', team: {}, revivePct: 40 }
   ];
 
   // ---------- 英雄（老师） ----------
@@ -330,18 +350,20 @@
   const TRAITS = [
     {
       id: 'subject_chinese', kind: 'subject', subject: '语文', name: '语文', icon: '语', color: SUBJECTS['语文'].color,
-      thresholds: [2, 4],
+      thresholds: [2, 4, 6],
       tiers: [
         { name: '书声琅琅', desc: '友方全体法术强度 +12%，最终伤害 +4%', team: { apPct: 12, finalPct: 4 } },
-        { name: '妙笔生花', desc: '友方全体法术强度 +28%，最终伤害 +8%', team: { apPct: 28, finalPct: 8 } }
+        { name: '妙笔生花', desc: '友方全体法术强度 +28%，最终伤害 +8%', team: { apPct: 28, finalPct: 8 } },
+        { name: '锦绣文章', desc: '友方全体法术强度 +55%，最终伤害 +16%，每秒回复 1.5% 最大生命', team: { apPct: 55, finalPct: 16, regenPct: 1.5 } }
       ]
     },
     {
       id: 'subject_math', kind: 'subject', subject: '数学', name: '数学', icon: '数', color: SUBJECTS['数学'].color,
-      thresholds: [2, 4],
+      thresholds: [2, 4, 6],
       tiers: [
         { name: '逻辑严谨', desc: '友方全体技能伤害 +10%，受到伤害 -4%', team: { skillPct: 10, dmgReducePct: 4 } },
-        { name: '格物致知', desc: '友方全体技能伤害 +20%，受到伤害 -8%', team: { skillPct: 20, dmgReducePct: 8 } }
+        { name: '格物致知', desc: '友方全体技能伤害 +20%，受到伤害 -8%', team: { skillPct: 20, dmgReducePct: 8 } },
+        { name: '运筹帷幄', desc: '友方全体技能伤害 +40%，受到伤害 -15%，最终伤害 +8%', team: { skillPct: 40, dmgReducePct: 15, finalPct: 8 } }
       ]
     },
     {
@@ -519,7 +541,31 @@
   }
 
   function getBook(bookId) {
-    return BOOKS.find((b) => b.id === bookId) || null;
+    const id = String(bookId == null ? '' : bookId);
+    const fixed = BOOKS.find((b) => b.id === id);
+    if (fixed) return fixed;
+    // 动态装备：全能高手 / 勤劳代课
+    if (id.indexOf('omni:') === 0) {
+      const subject = id.slice(5);
+      const meta = SUBJECTS[subject];
+      if (!meta) return null;
+      if (!TRAITS.some((t) => t.kind === 'subject' && t.subject === subject)) return null;
+      return {
+        id, kind: 'omni', subject, name: subject + '全能高手', icon: '全', color: meta.color, cost: 0,
+        team: {}, desc: '全能高手：穿戴者保留自身学科羁绊，同时视为' + subject + '老师，并享受' + subject + '学科羁绊。'
+      };
+    }
+    if (id.indexOf('sub:') === 0) {
+      const cls = Number(id.slice(4));
+      if (!Number.isInteger(cls) || cls < 1) return null;
+      const classTrait = TRAITS.find((t) => t.kind === 'class' && t.cls === cls);
+      if (!classTrait) return null;
+      return {
+        id, kind: 'substitute', cls, subject: '班级', name: cls + '班勤劳代课', icon: '代', color: classTrait.color || '#fda4af', cost: 0,
+        team: {}, desc: '勤劳代课：穿戴者保留自身班级羁绊，同时兼任' + cls + '班成员，并享受' + cls + '班班级羁绊。'
+      };
+    }
+    return null;
   }
 
   /** 兼容旧版单个 bookId 和新版 bookIds 数组；每个单位最多穿戴 MAX_BOOKS_PER_UNIT 本 */
@@ -536,6 +582,21 @@
       if (book) addMods(mods, book.team);
     }
     return mods;
+  }
+
+  function uniqPush(arr, v) {
+    if (v != null && arr.indexOf(v) < 0) arr.push(v);
+  }
+
+  function bookExtras(bookIds) {
+    const subjects = [], classes = [];
+    for (const id of bookIds || []) {
+      const b = getBook(id);
+      if (!b) continue;
+      if (b.kind === 'omni') uniqPush(subjects, b.subject);
+      else if (b.kind === 'substitute') uniqPush(classes, b.cls);
+    }
+    return { subjects, classes };
   }
 
   function majorityClass(heroes) {
@@ -560,44 +621,101 @@
     return pc == null ? [] : [pc];
   }
 
-  function sixBondCount(heroes) {
+  /**
+   * 把上阵单位换算成“实际生效的老师”。同一 heroId 的多个单位只算一位老师；
+   * 其身上所有装备的学科/班级效果合并计算。王俊成按其他老师人数最多的班级入职。
+   */
+  function buildTeacherContext(boardUnits) {
+    const groups = new Map();
+    for (const raw of boardUnits || []) {
+      const u = typeof raw === 'string' ? { heroId: raw, star: 1, bookIds: [] } : raw;
+      if (!u || !HEROES[u.heroId]) continue;
+      if (!groups.has(u.heroId)) groups.set(u.heroId, []);
+      groups.get(u.heroId).push(u);
+    }
+    const temp = [];
+    for (const [id, units] of groups) {
+      const hero = HEROES[id];
+      let primary = units[0];
+      for (const u of units) if ((u.star || 1) > (primary.star || 1)) primary = u;
+      const extraSubjects = [], extraClasses = [];
+      for (const u of units) {
+        const ex = bookExtras(unitBookIds(u));
+        for (const s of ex.subjects) uniqPush(extraSubjects, s);
+        for (const c of ex.classes) uniqPush(extraClasses, c);
+      }
+      temp.push({
+        id, hero, units, unit: primary,
+        baseClasses: hero.principal ? [] : (hero.classes || []).slice(),
+        extraSubjects, extraClasses
+      });
+    }
+    const pc = majorityClass(temp.filter((t) => !t.hero.principal).map((t) => ({
+      principal: false,
+      classes: Array.from(new Set(t.baseClasses.concat(t.extraClasses)))
+    })));
+    const teachers = temp.map((t) => {
+      const classes = [];
+      if (t.hero.principal) {
+        if (pc != null) classes.push(pc);
+        for (const c of t.extraClasses) uniqPush(classes, c);
+      } else {
+        for (const c of t.baseClasses) uniqPush(classes, c);
+        for (const c of t.extraClasses) uniqPush(classes, c);
+      }
+      const subjects = [];
+      uniqPush(subjects, t.hero.subject);
+      for (const s of t.extraSubjects) uniqPush(subjects, s);
+      return { id: t.id, hero: t.hero, unit: t.unit, classes, subjects };
+    });
+    const byHeroId = new Map(teachers.map((t) => [t.id, t]));
+    return { teachers, byHeroId, principalClass: pc };
+  }
+
+  function sixBondCountFromTeachers(teachers) {
     let n = 0;
     for (const t of TRAITS) {
-      if (t.kind === 'class' && t.thresholds.indexOf(6) >= 0) {
-        const c = heroes.filter((h) => effectiveClassesFor(h, heroes).indexOf(t.cls) >= 0).length;
-        if (c >= 6) n++;
-      }
+      if (t.kind !== 'class' || t.thresholds.indexOf(6) < 0) continue;
+      if (teachers.filter((tc) => tc.classes.indexOf(t.cls) >= 0).length >= 6) n++;
     }
     return n;
   }
 
-  function traitCount(trait, heroes) {
-    if (trait.kind === 'subject') return heroes.filter((h) => h.subject === trait.subject).length;
-    if (trait.kind === 'class') return heroes.filter((h) => effectiveClassesFor(h, heroes).indexOf(trait.cls) >= 0).length;
+  function sixBondCount(heroes) {
+    const units = (heroes || []).map((h) => {
+      if (typeof h === 'string') return { heroId: h, star: 1, bookIds: [] };
+      if (h && h.heroId) return h;
+      return { heroId: h.id, star: 1, bookIds: [] };
+    });
+    return sixBondCountFromTeachers(buildTeacherContext(units).teachers);
+  }
+
+  function traitCount(trait, teachers) {
+    if (trait.kind === 'subject') return teachers.filter((t) => t.subjects.indexOf(trait.subject) >= 0).length;
+    if (trait.kind === 'class') return teachers.filter((t) => t.classes.indexOf(trait.cls) >= 0).length;
     if (trait.kind === 'special') {
-      if (trait.key === 'management') return heroes.filter((h) => h.director || h.vicePrincipal || h.principal).length;
-      if (trait.key === 'headteacher') return heroes.filter((h) => h.headTeacher).length;
-      if (trait.key === 'clone' || trait.key === 'steal') return sixBondCount(heroes);
+      if (trait.key === 'management') return teachers.filter((t) => t.hero.director || t.hero.vicePrincipal || t.hero.principal).length;
+      if (trait.key === 'headteacher') return teachers.filter((t) => t.hero.headTeacher).length;
+      if (trait.key === 'clone' || trait.key === 'steal') return sixBondCountFromTeachers(teachers);
     }
     return 0;
   }
 
   /**
-   * 根据上阵老师（只传 board 单位）计算羁绊。
+   * 根据上阵单位计算羁绊。装备的“全能高手/勤劳代课”会让老师获得额外学科/班级。
    * 同名老师重复上阵只算 1 位；王俊成会自动加入人数最多的班级。
+   * 第三参数兼容旧调用（旧版传入 heroId 数组时自动转换）。
    */
   function computeSynergy(boardUnits) {
-    const uniq = new Set();
-    for (const u of boardUnits || []) uniq.add(u.heroId);
-    const heroes = [];
-    for (const id of uniq) if (HEROES[id]) heroes.push(HEROES[id]);
-    const principalClass = heroes.some((h) => h.principal) ? majorityClass(heroes) : null;
-    const sixBonds = sixBondCount(heroes);
+    const ctx = buildTeacherContext(boardUnits);
+    const teachers = ctx.teachers;
+    const principalClass = ctx.principalClass;
+    const sixBonds = sixBondCountFromTeachers(teachers);
 
     const traits = TRAITS.map((t) => {
       let effectiveTiers = t.tiers;
       let leaderBoost = false;
-      if (t.kind === 'subject' && heroes.some((h) => h.subject === t.subject && h.leader)) {
+      if (t.kind === 'subject' && teachers.some((tc) => tc.hero.subject === t.subject && tc.hero.leader)) {
         leaderBoost = true;
         effectiveTiers = t.tiers.map(function (tier) {
           const nt = Object.assign({}, tier);
@@ -606,7 +724,7 @@
           return nt;
         });
       }
-      const count = traitCount(t, heroes);
+      const count = traitCount(t, teachers);
       let active = -1;
       for (let i = 0; i < t.thresholds.length; i++) if (count >= t.thresholds[i]) active = i;
       const nextThreshold = active + 1 < t.thresholds.length ? t.thresholds[active + 1] : null;
@@ -635,18 +753,18 @@
       if (tr.kind === 'special' && tr.key === 'steal') stealGold = tr.tier.stealGold || 0;
     }
     // 张蝶的专属被动（与「管理层」羁绊叠加）
-    const directorPassive = uniq.has('zhangdie');
+    const directorPassive = ctx.byHeroId.has('zhangdie');
     if (directorPassive) {
       teamMods.atkPct += ZHANGDIE_PASSIVE.atkPct;
       teamMods.apPct += ZHANGDIE_PASSIVE.apPct;
     }
     // 陈孟伟的专属被动（与「管理层」羁绊叠加）
-    const vicePrincipalPassive = uniq.has('chenmengwei');
+    const vicePrincipalPassive = ctx.byHeroId.has('chenmengwei');
     if (vicePrincipalPassive) {
       teamMods.skillPct += CHEN_PASSIVE.skillPct;
       teamMods.apPct += CHEN_PASSIVE.apPct;
     }
-    const principalPassive = uniq.has('wangjuncheng');
+    const principalPassive = ctx.byHeroId.has('wangjuncheng');
     return {
       traits,
       teamMods,
@@ -660,8 +778,39 @@
       cloneCount,
       clonePct,
       stealGold,
-      goldPerRound: teamMods.goldPerRound
+      goldPerRound: teamMods.goldPerRound,
+      teacherInfo: teachers.map((tc) => ({
+        id: tc.id,
+        classes: tc.classes.slice(),
+        subjects: tc.subjects.slice(),
+        bookIds: unitBookIds(tc.unit)
+      }))
     };
+  }
+
+  // 每 3 轮一次的免费装备选择：3 件固定装备 + 1 件随机特殊装备（两类特殊装备不会同时出现）
+  function rollEquipmentOffers(rng) {
+    rng = typeof rng === 'function' ? rng : Math.random;
+    const shuffle = (arr) => {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.min(i, Math.max(0, Math.floor(rng() * (i + 1))));
+        const t = a[i]; a[i] = a[j]; a[j] = t;
+      }
+      return a;
+    };
+    const base = shuffle(BOOKS.map((b) => b.id)).slice(0, 3);
+    const subjects = TRAITS.filter((t) => t.kind === 'subject').map((t) => t.subject);
+    const classes = TRAITS.filter((t) => t.kind === 'class').map((t) => t.cls);
+    let special;
+    if (rng() < 0.5) {
+      const i = Math.min(subjects.length - 1, Math.floor(rng() * subjects.length));
+      special = 'omni:' + subjects[Math.max(0, i)];
+    } else {
+      const i = Math.min(classes.length - 1, Math.floor(rng() * classes.length));
+      special = 'sub:' + classes[Math.max(0, i)];
+    }
+    return shuffle(base.concat([special]));
   }
 
   // ---------- 技能文案 / 面板数值 ----------
@@ -816,10 +965,11 @@
   }
 
   /**
-   * 三张同名同星合成高一级；合成后的单位优先保留在棋盘上的那一张。
+   * 同名同星合成高一级（正常 3 张、快速 2 张）；合成后的单位优先保留在棋盘上的那一张。
    * 输入会被替换为新的单位数组（返回）。
    */
-  function combineUnits(units) {
+  function combineUnits(units, copiesNeeded) {
+    const need = needCopies(copiesNeeded);
     let list = cloneUnits(units);
     let upgraded = false;
     const removedBooks = [];
@@ -834,11 +984,11 @@
           groups.get(u.heroId).push(u);
         }
         for (const arr of groups.values()) {
-          if (arr.length < 3) continue;
+          if (arr.length < need) continue;
           const onBoard = arr.filter((u) => u.zone === 'board').sort((a, b) => (a.pos[0] - b.pos[0]) || (a.pos[1] - b.pos[1]));
           const onBench = arr.filter((u) => u.zone === 'bench').sort((a, b) => a.pos[0] - b.pos[0]);
           const survivor = onBoard[0] || onBench[0];
-          const others = arr.filter((u) => u !== survivor).slice(0, 2);
+          const others = arr.filter((u) => u !== survivor).slice(0, need - 1);
           for (const o of others) for (const bid of unitBookIds(o)) removedBooks.push(bid);
           list = list.filter((u) => others.indexOf(u) < 0);
           survivor.star = star + 1;
@@ -856,7 +1006,8 @@
    * 购买/获得一位老师：优先自动上阵（若有空位），否则进备战席；
    * 随后自动合成。若备战席已满且没有触发合成则失败。
    */
-  function acquireUnit(units, heroId, level, uid) {
+  function acquireUnit(units, heroId, level, uid, copiesNeeded) {
+    const need = needCopies(copiesNeeded);
     if (!HEROES[heroId]) return { ok: false, reason: '未知老师' };
     let list = cloneUnits(units);
     const boardCount = list.filter((u) => u.zone === 'board').length;
@@ -869,14 +1020,14 @@
       const bi = firstFreeBenchIndex(list);
       if (bi >= 0) added = { uid, heroId, star: 1, zone: 'bench', pos: [bi], bookIds: [] };
       else {
-        // 备战席已满：只有能立刻三合一时才允许购入
+        // 备战席已满：只有能立刻合成时才允许购入
         const pairs = list.filter((u) => u.heroId === heroId && u.star === 1).length;
-        if (pairs < 2) return { ok: false, reason: '备战席已满' };
+        if (pairs < need - 1) return { ok: false, reason: '备战席已满' };
         added = { uid, heroId, star: 1, zone: 'bench', pos: [BENCH_SIZE], bookIds: [] };
       }
     }
     list.push(added);
-    const combined = combineUnits(list);
+    const combined = combineUnits(list, need);
     list = combined.units;
     const bench = list.filter((u) => u.zone === 'bench')
       .sort((a, b) => (a.pos[0] === BENCH_SIZE ? 999 : a.pos[0]) - (b.pos[0] === BENCH_SIZE ? 999 : b.pos[0]));
@@ -888,8 +1039,8 @@
   }
 
   /** 用于 UI 的“再买一张会升星吗？”判断 */
-  function wouldUpgrade(units, heroId, level) {
-    const res = acquireUnit(units, heroId, level, '__preview_uid__');
+  function wouldUpgrade(units, heroId, level, copiesNeeded) {
+    const res = acquireUnit(units, heroId, level, '__preview_uid__', copiesNeeded);
     return !!(res.ok && res.upgraded);
   }
 
@@ -956,17 +1107,12 @@
   /**
    * 生成某一方（side: 0=玩家0，1=玩家1）的战斗单位。
    * boardUnits 为该玩家棋盘上的单位（pos = [ownRow, col]，ownRow 0 为后排，3 为前排）。
-   * 自动应用羁绊、专属被动与每位老师各自穿戴的书籍；克隆羁绊会复制量化身。
+   * 自动应用羁绊、专属被动与每位老师各自穿戴的装备；克隆羁绊会复制量化身。
    */
   function buildTeamForBattle(boardUnits, side, books) {
     const synergy = computeSynergy(boardUnits);
     const teamMods = synergy.teamMods;
-    // 王俊成等“动态班级”老师需要根据上阵英雄确定有效班级
-    const boardHeroes = [];
-    const seenHero = new Set();
-    for (const u of boardUnits || []) {
-      if (!seenHero.has(u.heroId) && HEROES[u.heroId]) { seenHero.add(u.heroId); boardHeroes.push(HEROES[u.heroId]); }
-    }
+    const infoByHero = new Map((synergy.teacherInfo || []).map((info) => [info.id, info]));
     const list = [];
     for (const u of boardUnits) {
       const hero = HEROES[u.heroId];
@@ -982,7 +1128,9 @@
         if (book.team) addMods(total, book.team);
         revivePct += book.revivePct || 0;
       }
-      for (const c of effectiveClassesFor(hero, boardHeroes)) if (synergy.classMods[c]) addMods(total, synergy.classMods[c]);
+      const info = infoByHero.get(u.heroId);
+      const classList = info ? info.classes : [];
+      for (const c of classList) if (synergy.classMods[c]) addMods(total, synergy.classMods[c]);
       const maxHp = Math.max(1, Math.round(base.hp * (1 + total.hpPct / 100)));
       const atk = Math.max(1, Math.round(base.atk * (1 + total.atkPct / 100)));
       const uid = (side === 0 ? 'A' : 'B') + u.uid;
@@ -1020,9 +1168,9 @@
         .filter((tr) => tr.kind === 'class' && tr.count >= 6 && tr.thresholds.indexOf(6) >= 0)
         .map((tr) => tr.cls);
       const eligible = (boardUnits || []).filter((u) => {
-        const hero = HEROES[u.heroId];
-        if (!hero) return false;
-        return effectiveClassesFor(hero, boardHeroes).some((c) => sixClasses.indexOf(c) >= 0);
+        const info = infoByHero.get(u.heroId);
+        if (!info) return false;
+        return info.classes.some((c) => sixClasses.indexOf(c) >= 0);
       });
       eligible.sort((a, b) => (unitPower(b) - unitPower(a)) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0));
       const occ = new Set(list.map((u) => u.r + ',' + u.c));
@@ -1736,23 +1884,24 @@
     };
   }
 
-  // 星级对应的出售价格（按投入原价返还）
-  function sellValue(heroId, star) {
+  // 星级对应的出售价格（按投入原价返还；正常 3 张升星、快速 2 张升星）
+  function sellValue(heroId, star, copiesNeeded) {
     const hero = HEROES[heroId];
     if (!hero) return 0;
-    const copies = Math.pow(3, (star || 1) - 1);
+    const base = needCopies(copiesNeeded);
+    const copies = Math.pow(base, (star || 1) - 1);
     return hero.cost * copies;
   }
 
   return {
     // 常量
-    TICK_MS, FRAME_STEP, MAX_TICKS, MAX_ROUNDS, MAX_LEVEL, START_LEVEL, START_GOLD, START_HP,
-    BENCH_SIZE, MAX_BOOKS, MAX_BOOKS_PER_UNIT, BOARD_ROWS, BOARD_COLS, XP_NEEDED, SHOP_ODDS, WIN_BONUS_GOLD, WIN_STREAK_EXTRA_GOLD, SUBJECTS, HEROES, HERO_ORDER, TRAITS, BOOKS,
+    TICK_MS, FRAME_STEP, MAX_TICKS, MAX_LEVEL, START_LEVEL, START_GOLD, START_HP,
+    BENCH_SIZE, MAX_BOOKS, MAX_BOOKS_PER_UNIT, BOARD_ROWS, BOARD_COLS, XP_NEEDED, SHOP_ODDS, WIN_BONUS_GOLD, WIN_STREAK_EXTRA_GOLD, SUBJECTS, HEROES, HERO_ORDER, TRAITS, BOOKS, MODES,
     // 数据查询
     getHero, getTrait, getBook, skillText, baseStatsAtStar, xpNeeded, gainXp, streakBonus, calcIncome,
-    getShopOdds, rollShop, sellValue,
+    getShopOdds, rollShop, sellValue, normalizeMode, getMode, needCopies, rollEquipmentOffers,
     // 羁绊 / 装备
-    computeSynergy, effectiveClassesFor, majorityClass, sixBondCount, computeBookMods, unitBookIds,
+    computeSynergy, effectiveClassesFor, majorityClass, sixBondCount, computeBookMods, unitBookIds, buildTeacherContext,
     // 单位/布阵
     cloneUnits, boardUnitsOf, benchUnitsOf, findUnit, unitPower, combineUnits, acquireUnit, wouldUpgrade,
     autoArrange, fillBoard,

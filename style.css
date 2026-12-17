@@ -128,6 +128,12 @@ b { color: var(--gold); }
   display: flex; flex-direction: column; gap: 11px;
 }
 .card-label { font-size: 12px; color: var(--muted); font-weight: 700; letter-spacing: .08em; }
+.mode-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 8px; }
+.mode-btn { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; text-align: left; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, .18); color: var(--muted); cursor: pointer; font-family: inherit; }
+.mode-btn b { color: #fff; font-size: 13px; }
+.mode-btn span { color: var(--dim); font-size: 10.5px; }
+.mode-btn.active { border-color: rgba(241, 201, 107, .75); background: linear-gradient(160deg, rgba(241, 201, 107, .18), rgba(241, 201, 107, .04)); box-shadow: inset 0 0 0 1px rgba(241, 201, 107, .18); }
+.mode-btn.active span { color: #ffe6b0; }
 .home-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .home-actions .btn { width: 100%; }
 .join-row { display: grid; grid-template-columns: 1fr auto; gap: 9px; }
@@ -209,6 +215,7 @@ b { color: var(--gold); }
   display: flex; flex-direction: column; gap: 16px;
 }
 .lobby-top { display: flex; align-items: flex-start; justify-content: space-between; }
+.lobby-mode { margin: 6px 0 2px; font-size: 12px; color: var(--muted); }
 .eyebrow { font-size: 11px; letter-spacing: .18em; color: var(--muted); margin-bottom: 4px; }
 .room-code { font-size: 42px; font-weight: 900; letter-spacing: .2em; color: var(--gold); text-shadow: 0 4px 18px rgba(241,201,107,.25); }
 .lobby-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -756,7 +763,7 @@ button.unit:hover { transform: translateY(-1px); border-color: var(--c); }
   .shop-card { flex-basis: 128px; }
 }
 
-/* ---------- 4费 / 5费 与藏书阁 ---------- */
+/* ---------- 4费 / 5费 与装备栏 ---------- */
 .hero-card.cost4 { border-color: rgba(199, 140, 255, .55); background: linear-gradient(160deg, rgba(199, 140, 255, .18), #14251e 65%); }
 .hero-card.cost5 { border-color: rgba(255, 122, 122, .65); background: linear-gradient(160deg, rgba(255, 122, 122, .2), #221a1a 65%); box-shadow: inset 0 0 24px rgba(255, 122, 122, .08); }
 .hero-card.cost4 .cost-badge { color: #1c0b31; background: #d6b7ff; }
@@ -776,6 +783,10 @@ button.unit:hover { transform: translateY(-1px); border-color: var(--c); }
 .book-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .book-card { --c: #9ab2a6; display: flex; align-items: flex-start; gap: 9px; padding: 10px; border: 1px solid color-mix(in srgb, var(--c) 42%, var(--line)); border-radius: 11px; background: linear-gradient(160deg, color-mix(in srgb, var(--c) 12%, #162a23), #10201b 80%); }
 .book-card.cant { opacity: .62; }
+.book-card.special { border-color: rgba(255, 214, 120, .62); box-shadow: inset 0 0 20px rgba(255, 214, 120, .07); }
+.book-chip.special { color: #ffe6b0; background: rgba(255, 214, 120, .14); border-color: rgba(255, 214, 120, .5); }
+.equip-modal-tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.equip-grid { margin-top: 2px; }
 .book-icon { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-weight: 900; color: #101a16; background: var(--c); box-shadow: 0 3px 10px rgba(0,0,0,.3); }
 .book-main { flex: 1 1 auto; min-width: 0; }
 .book-name { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; font-weight: 800; color: #fff; }
@@ -797,7 +808,7 @@ button.unit:hover { transform: translateY(-1px); border-color: var(--c); }
   .book-desc { font-size: 10.5px; }
 }
 
-/* ---------- 单体书籍装备 / 克隆 / 时空逆转 ---------- */
+/* ---------- 单体装备 / 克隆 / 时空逆转 ---------- */
 .unit .u-book { position: absolute; top: 11px; right: 2px; font-size: 8px; line-height: 1; padding: 1px 3px; border-radius: 4px; color: #22160a; background: var(--gold); font-weight: 900; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
 .unit.bench .u-book { top: 2px; }
 .detail-book-box { display: flex; flex-direction: column; gap: 7px; padding: 9px; border: 1px solid rgba(241,201,107,.25); border-radius: 10px; background: rgba(241,201,107,.05); }
@@ -811,7 +822,7 @@ button.unit:hover { transform: translateY(-1px); border-color: var(--c); }
 .battle-token.clone { filter: saturate(1.15); }
 .battle-token.clone::after { content: '分身'; position: absolute; top: -10px; right: -4px; font-size: 8px; padding: 1px 4px; border-radius: 5px; background: rgba(192,132,252,.9); color: #1a0b2e; font-weight: 800; }
 
-/* ---------- 战斗结果播报 / 两本书 / 右上角统计 / 新手教程 ---------- */
+/* ---------- 战斗结果播报 / 两件装备 / 右上角统计 / 新手教程 ---------- */
 .board-wrap { isolation: isolate; }
 .battle-end-banner {
   position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%);
