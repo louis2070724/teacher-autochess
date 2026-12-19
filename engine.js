@@ -13,7 +13,7 @@
   const TICK_MS = 100;
   const FRAME_STEP = 2;
   const MAX_TICKS = 300;          // 单场战斗最多 30 秒
-  const MAX_LEVEL = 8;
+  const MAX_LEVEL = 9;
   const START_LEVEL = 2;
   const START_GOLD = 8;
   const START_HP = 100;
@@ -42,7 +42,7 @@
   }
   const BOARD_ROWS = 4;
   const BOARD_COLS = 7;
-  const XP_NEEDED = { 2: 4, 3: 6, 4: 8, 5: 10, 6: 12, 7: 14 };
+  const XP_NEEDED = { 2: 4, 3: 6, 4: 8, 5: 10, 6: 12, 7: 14, 8: 16 };
   // 各等级商店出现 1~5 费老师的概率（每项之和为 1，高费卡只在高等级少量出现）
   const SHOP_ODDS = {
     2: { 1: 0.70, 2: 0.22, 3: 0.08, 4: 0.00, 5: 0.00 },
@@ -51,7 +51,8 @@
     5: { 1: 0.40, 2: 0.32, 3: 0.19, 4: 0.08, 5: 0.01 },
     6: { 1: 0.32, 2: 0.32, 3: 0.23, 4: 0.11, 5: 0.02 },
     7: { 1: 0.25, 2: 0.30, 3: 0.27, 4: 0.14, 5: 0.04 },
-    8: { 1: 0.18, 2: 0.25, 3: 0.28, 4: 0.21, 5: 0.08 }
+    8: { 1: 0.18, 2: 0.25, 3: 0.28, 4: 0.21, 5: 0.08 },
+    9: { 1: 0.15, 2: 0.22, 3: 0.28, 4: 0.24, 5: 0.11 }
   };
   // 每回合基础收入 8 金；2 连胜及以上额外 +2（无利息时合计 10）；不再另设单场胜利 +1
   const WIN_BONUS_GOLD = 0;
@@ -327,22 +328,43 @@
       minRound: 8,
       tagline: '校长 · 自动加入人数最多的班级',
       hp: 1280, atk: 98, armor: 54, mr: 44, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 70,
-      executePct: [20, 23, 26],
-      passive: { name: '校长', desc: '上阵时自动加入人数最多的班级；普攻与技能对生命低于 20% 的敌人直接斩杀（1/2/3 星为 20%/23%/26%）。' },
+      executePct: [10, 15, 20],
+      passive: { name: '校长', desc: '上阵时自动加入人数最多的班级；普攻与技能对生命不高于斩杀线的敌人直接斩杀（1/2/3 星分别为 10%/15%/20%）。' },
       skill: {
         name: '校长训话', kind: 'aoe', color: SUBJECTS['管理'].color,
-        desc: '在敌人最密集处引爆，对周围 2 格内的敌人造成 {dmg} 点魔法伤害并眩晕 {dur} 秒；对生命低于 {exec}% 的敌人直接斩杀。',
-        scale: { dmg: [380, 580, 880], dur: [1.4, 1.6, 1.8], exec: [20, 23, 26] }
+        desc: '在敌人最密集处引爆，对周围 2 格内的敌人造成 {dmg} 点魔法伤害并眩晕 {dur} 秒；对生命不高于 {exec}% 的敌人直接斩杀。',
+        scale: { dmg: [380, 580, 880], dur: [1.4, 1.6, 1.8], exec: [10, 15, 20] }
+      }
+    },
+    dingfeng: {
+      id: 'dingfeng', name: '丁峰', subject: '管理', classes: [], cost: 5, principal: true, avatar: '峰',
+      minRound: 8,
+      tagline: '校长 · 自动加入人数最多的班级',
+      hp: 1280, atk: 98, armor: 54, mr: 44, atkInterval: 1.0, range: 2, moveInterval: 0.42, maxMana: 70,
+      passive: { name: '知人善任', desc: '自己参与击杀或助攻后：若法力低于一半，则回复至一半；若法力达到或超过一半，则技能立即刷新。' },
+      skill: {
+        name: '统筹全局', kind: 'aoe', color: SUBJECTS['管理'].color,
+        desc: '在敌人最密集处引爆，对周围 2 格内的敌人造成 {dmg} 点魔法伤害并眩晕 {dur} 秒。',
+        scale: { dmg: [380, 580, 880], dur: [1.4, 1.6, 1.8] }
       }
     }
   };
 
-  const HERO_ORDER = ['gaoju', 'gexiaofeng', 'yeqing', 'limeng', 'biandongyan', 'nanyang', 'xuran', 'wangwentao', 'huzimo', 'tanyong', 'fandenglin', 'chenkai', 'yangkun', 'chenmengwei', 'liuzhipeng', 'zouwen', 'shaoxinning', 'panyaping', 'dingjiyang', 'zhangdie', 'linyong', 'liuyiming', 'zhangmingzhe', 'wangjuncheng'];
+  const HERO_ORDER = ['gaoju', 'gexiaofeng', 'yeqing', 'limeng', 'biandongyan', 'nanyang', 'xuran', 'wangwentao', 'huzimo', 'tanyong', 'fandenglin', 'chenkai', 'yangkun', 'chenmengwei', 'liuzhipeng', 'zouwen', 'shaoxinning', 'panyaping', 'dingjiyang', 'zhangdie', 'linyong', 'liuyiming', 'zhangmingzhe', 'wangjuncheng', 'dingfeng'];
   const ZHANGDIE_PASSIVE = { atkPct: 14, apPct: 14 };
   const CHEN_PASSIVE = { skillPct: 14, apPct: 14 };
 
   function getHero(heroId) {
     return HEROES[heroId] || null;
+  }
+
+  // 王俊成与丁峰是两位不同校长：同一位玩家只要场上或备战席拥有其中一位，就不能再购买另一位
+  const PRINCIPAL_RIVALS = { wangjuncheng: 'dingfeng', dingfeng: 'wangjuncheng' };
+  function purchaseBlockReason(units, heroId, banned) {
+    if (banned && banned.indexOf(heroId) >= 0) return 'banned';
+    const other = PRINCIPAL_RIVALS[heroId];
+    if (other && (units || []).some((u) => u && u.heroId === other)) return 'exclusive';
+    return '';
   }
 
   // ---------- 羁绊 ----------
@@ -1010,6 +1032,10 @@
     const need = needCopies(copiesNeeded);
     if (!HEROES[heroId]) return { ok: false, reason: '未知老师' };
     let list = cloneUnits(units);
+    const rival = PRINCIPAL_RIVALS[heroId];
+    if (rival && list.some((u) => u && u.heroId === rival)) {
+      return { ok: false, reason: '王俊成和丁峰互斥，同一玩家只能拥有其中一位' };
+    }
     const boardCount = list.filter((u) => u.zone === 'board').length;
     let added = null;
     if (boardCount < level) {
@@ -1314,7 +1340,34 @@
       emit({ type: 'status', uid: target.uid, r: target.r, c: target.c, text });
     }
 
-    function finishDeath(target, executed) {
+    // 丁峰专属：参与击杀/助攻时改写自己的蓝条；自己的行动结束后再统一结算，避免被技能清零覆盖
+    let currentActor = null;
+    function boostDingfeng(unit, times) {
+      if (!unit || unit.heroId !== 'dingfeng' || !unit.alive) return;
+      const n = Math.max(0, times || 0);
+      if (!n) return;
+      const half = unit.maxMana / 2;
+      for (let i = 0; i < n; i++) {
+        if (unit.mana < half) unit.mana = half;
+        else unit.mana = unit.maxMana;
+      }
+      emitStatus(unit, unit.mana >= unit.maxMana - 1e-9 ? '技能刷新' : '法力回复');
+    }
+    function noteTakeDown(unit) {
+      if (!unit || unit.heroId !== 'dingfeng' || !unit.alive) return;
+      if (unit === currentActor) {
+        unit._dingfengPending = (unit._dingfengPending || 0) + 1;
+      } else {
+        boostDingfeng(unit, 1);
+      }
+    }
+    function flushDingfeng(unit) {
+      const n = (unit && unit._dingfengPending) || 0;
+      if (unit) unit._dingfengPending = 0;
+      if (n > 0) boostDingfeng(unit, n);
+    }
+
+    function finishDeath(target, executed, killer) {
       target.hp = 0;
       if (target.revivePct > 0 && !target.revived) {
         target.revived = true;
@@ -1327,6 +1380,11 @@
       target.alive = false;
       target.shield = 0;
       emit({ type: 'death', uid: target.uid, r: target.r, c: target.c, executed: !!executed });
+      const credited = new Set();
+      if (killer) credited.add(killer);
+      if (target._damageBy) for (const src of target._damageBy.values()) credited.add(src);
+      target._damageBy = null;
+      for (const src of credited) if (src !== target) noteTakeDown(src);
       return true;
     }
 
@@ -1344,9 +1402,13 @@
       const actual = (hpBefore - target.hp) + (amount - remaining);
       if (source && source.stats) source.stats.dmgDealt += actual;
       if (target.stats) target.stats.dmgTaken += actual;
+      if (source && source !== target) {
+        if (!target._damageBy) target._damageBy = new Map();
+        target._damageBy.set(source.uid, source);
+      }
       emit({ type: 'dmg', uid: target.uid, r: target.r, c: target.c, amt: actual || amount, dtype });
       if (target.hp <= 0) {
-        finishDeath(target, false);
+        finishDeath(target, false, source);
       } else {
         target.mana = Math.min(target.maxMana, target.mana + 6);
       }
@@ -1363,7 +1425,7 @@
       if (attacker.stats) attacker.stats.dmgDealt += target.hp;
       if (target.stats) target.stats.dmgTaken += target.hp;
       emit({ type: 'execute', src: attacker.uid, uid: target.uid, r: target.r, c: target.c, pct, amt });
-      finishDeath(target, true);
+      finishDeath(target, true, attacker);
       return true;
     }
 
@@ -1783,7 +1845,8 @@
           }
           break;
         }
-        case 'wangjuncheng': {
+        case 'wangjuncheng':
+        case 'dingfeng': {
           let best = null, bestCount = -1, bestDist = Infinity;
           for (const e of enemies) {
             let count = 0;
@@ -1842,14 +1905,26 @@
         if (!u.alive) continue;
         if (simTime < u.stunUntil - 1e-9) continue;
         if (u.mana >= u.maxMana - 1e-9 && simTime >= u.silenceUntil - 1e-9) {
+          currentActor = u;
           const cast = castSkill(u, simTime);
-          if (cast) { u.mana = 0; continue; }
+          currentActor = null;
+          if (cast) {
+            u.mana = 0;
+            flushDingfeng(u);
+            continue;
+          }
+          u._dingfengPending = 0;
         }
         const target = nearestEnemy(u);
         if (!target) continue;
         const dist = cheb(u, target);
         if (dist <= u.range) {
-          if (u.atkCd <= 1e-9) basicAttack(u, target, simTime);
+          if (u.atkCd <= 1e-9) {
+            currentActor = u;
+            basicAttack(u, target, simTime);
+            currentActor = null;
+            flushDingfeng(u);
+          }
         } else if (u.moveCd <= 1e-9) {
           moveToward(u, target);
           u.moveCd = u.moveInterval;
@@ -1898,7 +1973,7 @@
     TICK_MS, FRAME_STEP, MAX_TICKS, MAX_LEVEL, START_LEVEL, START_GOLD, START_HP,
     BENCH_SIZE, MAX_BOOKS, MAX_BOOKS_PER_UNIT, BOARD_ROWS, BOARD_COLS, XP_NEEDED, SHOP_ODDS, WIN_BONUS_GOLD, WIN_STREAK_EXTRA_GOLD, SUBJECTS, HEROES, HERO_ORDER, TRAITS, BOOKS, MODES,
     // 数据查询
-    getHero, getTrait, getBook, skillText, baseStatsAtStar, xpNeeded, gainXp, streakBonus, calcIncome,
+    getHero, purchaseBlockReason, getTrait, getBook, skillText, baseStatsAtStar, xpNeeded, gainXp, streakBonus, calcIncome,
     getShopOdds, rollShop, sellValue, normalizeMode, getMode, needCopies, rollEquipmentOffers,
     // 羁绊 / 装备
     computeSynergy, effectiveClassesFor, majorityClass, sixBondCount, computeBookMods, unitBookIds, buildTeacherContext,

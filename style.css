@@ -875,8 +875,27 @@ button.unit:hover { transform: translateY(-1px); border-color: var(--c); }
 .tutorial-dot.on { width: 24px; border-radius: 99px; background: var(--gold); }
 .tutorial-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
 .tutorial-nav #tutorialStepLabel { flex: 1; text-align: center; color: var(--muted); }
+
+/* ---------- 第 5 回合禁用 / 校长互斥 ---------- */
+.ban-summary { color: #ffb9b9; font-weight: 700; }
+.ban-modal { width: min(100%, 980px); }
+.ban-timer { color: var(--gold); font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ban-status { display: flex; flex-direction: column; gap: 6px; }
+.ban-step-label { font-size: 13px; font-weight: 800; color: #ffe19a; }
+.ban-picks { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.ban-pick-chip { font-size: 10.5px; color: #ffdada; background: rgba(255,107,107,.16); border: 1px solid rgba(255,107,107,.42); border-radius: 999px; padding: 2px 7px; font-weight: 800; }
+.ban-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); max-height: 56vh; overflow: auto; padding: 2px; }
+.ban-card { cursor: pointer; }
+.ban-card:disabled { opacity: .55; cursor: not-allowed; transform: none; }
+.ban-card.chosen { opacity: 1; border-color: rgba(255,107,107,.85); box-shadow: inset 0 0 0 2px rgba(255,107,107,.2); cursor: default; }
+.ban-card .hc-skill { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ban-chosen { position: absolute; right: 8px; bottom: 8px; font-size: 10px; font-weight: 900; color: #ffdada; background: rgba(255,107,107,.22); border: 1px solid rgba(255,107,107,.55); border-radius: 999px; padding: 2px 7px; }
+.shop-card.banned { filter: saturate(.55); opacity: .55; border-style: dashed; }
+.shop-card .ban-badge { position: absolute; right: 6px; top: 30px; background: rgba(122,25,25,.92); color: #ffdada; font-size: 9px; font-weight: 900; padding: 2px 5px; border-radius: 6px; transform: rotate(3deg); border: 1px solid rgba(255,107,107,.45); }
 @media (max-width: 640px) {
   .stats-panel { max-height: 132px; }
   .beb-title { font-size: 21px; }
   .battle-end-banner { padding: 12px 18px; }
+  .ban-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 52vh; }
+  .ban-modal { padding: 14px; }
 }

@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const CACHE = 'teacher-autochess-shell-v5';
+const CACHE = 'teacher-autochess-shell-v6';
 const APP_SHELL = [
   '/',
   '/index.html',

@@ -22,6 +22,7 @@ const BATTLE_RESULT_HOLD_MS = Math.max(300, Math.round((Number(process.env.TC_BA
 const RECONNECT_MS = 20000;
 const FIRST_PREP_MS = 120000;
 const PREP_MS = 120000;
+const BAN_STEP_MS = 20000;
 const MAX_MSG = 4 * 1024 * 1024;
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 // 跨网联机中继：软件版启动器会设置 TEACHER_RELAY=1，此时双方软件通过公共 MQTT 中继转发消息，
@@ -260,14 +261,14 @@ function makePlayer(slot, name, token, opts) {
     slot, name, token, peer: null, connected: false, bot: false, botTimer: null,
     hp: E.START_HP, gold: E.START_GOLD, level: E.START_LEVEL, xp: 0, streak: 0,
     units: [], shop: [], ready: false, rematch: false, lastIncome: null, freeRefresh: 0,
-    shopLocked: false, books: [], equipSelect: null
+    shopLocked: false, books: [], equipSelect: null, banPicks: [], banned: []
   }, opts || {});
 }
 function makeRoom(code, practice, mode) {
   return {
     code, practice, mode: E.normalizeMode(mode), createdAt: Date.now(), lastActivity: Date.now(),
     phase: 'lobby', round: 0, players: [null, null], hostSlot: 0,
-    timer: null, deadline: 0, prepMs: 0, battle: null, rematchVotes: new Set()
+    timer: null, deadline: 0, prepMs: 0, battle: null, bp: null, rematchVotes: new Set()
   };
 }
 function touch(room) { room.lastActivity = Date.now(); }
@@ -339,6 +340,8 @@ function detachPeer(peer) {
         player.ready = true;
         broadcastState(room);
         checkReady(room);
+      } else if (room.phase === 'ban') {
+        autoBotBanIfNeeded(room);
       } else if (room.phase === 'gameover') {
         player.rematch = true;
         checkRematch(room);
@@ -540,6 +543,7 @@ function privatePlayer(p) {
     units: E.cloneUnits(p.units), shop: p.shop.slice(), lastIncome: p.lastIncome || null,
     freeRefresh: p.freeRefresh || 0, shopLocked: !!p.shopLocked, books: (p.books || []).slice(),
     booksMax: E.MAX_BOOKS, booksPerUnit: E.MAX_BOOKS_PER_UNIT, lastBattle: p.lastBattle || null,
+    banPicks: (p.banPicks || []).slice(), banned: (p.banned || []).slice(),
     equipSelect: p.equipSelect ? {
       round: p.equipSelect.round, offers: p.equipSelect.offers.slice(),
       freeRefreshUsed: !!p.equipSelect.freeRefreshUsed, picked: !!p.equipSelect.picked
@@ -560,6 +564,16 @@ function makeState(room, p) {
     youSlot: p.slot,
     deadline: room.deadline || 0,
     prepMs: room.prepMs || 0,
+    bp: room.bp ? {
+      step: room.bp.step,
+      order: room.bp.order.slice(),
+      activeSlot: room.bp.activeSlot,
+      yourTurn: room.bp.activeSlot === p.slot,
+      youPicked: (p.banPicks || []).length >= 1,
+      opponentPicked: opp ? (opp.banPicks || []).length >= 1 : true,
+      picks: room.bp.picks.slice(),
+      candidates: banCandidates(room)
+    } : null,
     speed: SPEED,
     serverNow: Date.now(),
     you: privatePlayer(p),
@@ -625,6 +639,7 @@ function applyXp(p, amount) {
 function resetForNewGame(room) {
   room.round = 1;
   room.battle = null;
+  room.bp = null;
   room.rematchVotes.clear();
   for (const p of room.players) {
     if (!p) continue;
@@ -632,6 +647,7 @@ function resetForNewGame(room) {
     p.streak = 0; p.units = []; p.shop = E.rollShop(E.START_LEVEL, Math.random, room.round); p.ready = false;
     p.rematch = false; p.lastIncome = null; p.freeRefresh = 0; p.lastBattle = null;
     p.shopLocked = false; p.books = []; p.equipSelect = null;
+    p.banPicks = []; p.banned = [];
   }
 }
 
@@ -639,6 +655,137 @@ function startGame(room) {
   if (room.phase !== 'lobby' && room.phase !== 'gameover') return;
   resetForNewGame(room);
   beginPrep(room, FIRST_PREP_MS);
+}
+
+// ---------------- 第 5 回合前 BP：血量多者先禁 1 人，血量少者再禁 1 人 ----------------
+function banBoardHeroIds(room) {
+  const set = new Set();
+  for (const p of room.players.filter(Boolean)) {
+    for (const u of E.boardUnitsOf(p.units || [])) set.add(u.heroId);
+  }
+  return set;
+}
+function banCandidates(room) {
+  const onBoard = banBoardHeroIds(room);
+  const picked = room.bp && room.bp.picks ? room.bp.picks : [];
+  return E.HERO_ORDER.filter((id) => E.HEROES[id] && !onBoard.has(id) && picked.indexOf(id) < 0);
+}
+function randomBanPick(room) {
+  const pool = banCandidates(room);
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+}
+function scheduleBanTimer(room) {
+  clearRoomTimer(room);
+  if (!room.bp || room.phase !== 'ban') return;
+  const wait = Math.max(100, room.bp.deadline - Date.now());
+  room.timer = setTimeout(() => { room.timer = null; banTimeout(room); }, wait);
+}
+function startBan(room) {
+  clearRoomTimer(room);
+  room.phase = 'ban';
+  room.battle = null;
+  room.prepMs = BAN_STEP_MS;
+  // 血量高者先禁；血量相同时 1 号位先禁
+  const ordered = room.players.filter(Boolean).slice()
+    .sort((a, b) => (b.hp - a.hp) || (a.slot - b.slot));
+  room.bp = {
+    step: 1,
+    order: ordered.map((p) => p.slot),
+    activeSlot: ordered[0] ? ordered[0].slot : 0,
+    picks: [],
+    deadline: Date.now() + Math.max(100, Math.round(BAN_STEP_MS / SPEED))
+  };
+  room.deadline = room.bp.deadline;
+  for (const p of room.players) {
+    if (!p) continue;
+    p.banPicks = [];
+    p.banned = [];
+    p.ready = false;
+  }
+  touch(room);
+  broadcastState(room);
+  scheduleBanTimer(room);
+  autoBotBanIfNeeded(room);
+}
+function commitBan(room, player, heroId) {
+  if (!room.bp || room.phase !== 'ban') return false;
+  if (player.slot !== room.bp.activeSlot) return false;
+  if ((player.banPicks || []).length >= 1) return false;
+  if (banCandidates(room).indexOf(heroId) < 0) return false;
+  player.banPicks = [heroId];
+  room.bp.picks.push(heroId);
+  advanceBan(room);
+  return true;
+}
+function autoBotBanIfNeeded(room) {
+  if (!room.bp || room.phase !== 'ban') return;
+  const p = room.players[room.bp.activeSlot];
+  if (!p || !p.bot || (p.banPicks || []).length >= 1) return;
+  const id = randomBanPick(room);
+  if (id) commitBan(room, p, id);
+  else advanceBan(room);
+}
+function banTimeout(room) {
+  if (room.phase !== 'ban' || !room.bp) return;
+  const p = room.players[room.bp.activeSlot];
+  if (!p) return;
+  if ((p.banPicks || []).length >= 1) { advanceBan(room); return; }
+  const id = randomBanPick(room);
+  if (id) commitBan(room, p, id);
+  else advanceBan(room);
+}
+function advanceBan(room) {
+  if (room.phase !== 'ban' || !room.bp) return;
+  const players = room.players.filter(Boolean);
+  if (players.length < 2) return;
+  const allDone = room.bp.order.every((slot) => {
+    const p = room.players[slot];
+    return p && (p.banPicks || []).length >= 1;
+  });
+  if (allDone) { finishBan(room); return; }
+  if (room.bp.step < 2) {
+    room.bp.step = 2;
+    room.bp.activeSlot = room.bp.order[1];
+    room.bp.deadline = Date.now() + Math.max(100, Math.round(BAN_STEP_MS / SPEED));
+    room.deadline = room.bp.deadline;
+    touch(room);
+    broadcastState(room);
+    scheduleBanTimer(room);
+    autoBotBanIfNeeded(room);
+  }
+}
+function finishBan(room) {
+  clearRoomTimer(room);
+  const players = room.players.filter(Boolean);
+  if (players.length < 2 || !room.bp) return;
+  const banned = [];
+  for (const slot of room.bp.order) {
+    const p = room.players[slot];
+    if (p && p.banPicks && p.banPicks[0]) banned.push(p.banPicks[0]);
+  }
+  for (const p of players) {
+    p.banned = banned.slice();
+    p.ready = false;
+  }
+  room.bp = null;
+  room.deadline = 0;
+  touch(room);
+  const names = banned.map((id) => { const h = E.HEROES[id]; return h ? h.name : id; });
+  notifyRoom(room, '禁用阶段结束：' + names.join('、') + ' 本局双方不可购买');
+  beginPrep(room, PREP_MS);
+}
+
+function onBanTeacher(room, player, peer, msg) {
+  if (room.phase !== 'ban' || !room.bp) return;
+  if (player.slot !== room.bp.activeSlot) {
+    return reject(peer, '还没轮到你禁用，请等对手先选');
+  }
+  if ((player.banPicks || []).length >= 1) return reject(peer, '你本轮已经禁用过一位老师了');
+  const heroId = String(msg.heroId || '');
+  if (!E.HEROES[heroId]) return reject(peer, '未知老师');
+  if (banBoardHeroIds(room).has(heroId)) return reject(peer, '不能禁用双方已经上场的老师');
+  if (room.bp.picks.indexOf(heroId) >= 0) return reject(peer, '这位老师已经被禁用');
+  if (!commitBan(room, player, heroId)) return reject(peer, '该老师当前无法禁用');
 }
 
 function beginPrep(room, prepMsRaw) {
@@ -799,6 +946,8 @@ function finalizeBattle(room) {
     // 锁定商店：本轮卡池保留到下一回合；解锁后才会正常刷新
     if (!p.shopLocked) p.shop = E.rollShop(p.level, Math.random, room.round);
   }
+  // 第 5 回合开始前先进行 BP：血量多者先禁 1 人，血量少者再禁 1 人，结束后进入准备阶段
+  if (room.round === 5) { startBan(room); return; }
   beginPrep(room, PREP_MS);
 }
 
@@ -839,6 +988,7 @@ function bestShopPick(room, p) {
   for (let i = 0; i < p.shop.length; i++) {
     const heroId = p.shop[i];
     if (!heroId) continue;
+    if (E.purchaseBlockReason(p.units, heroId, p.banned)) continue;
     const cost = E.HEROES[heroId].cost;
     if (cost > p.gold) continue;
     if (E.wouldUpgrade(p.units, heroId, p.level, E.needCopies(room.mode))) return i;
@@ -848,6 +998,7 @@ function bestShopPick(room, p) {
   for (let i = 0; i < p.shop.length; i++) {
     const heroId = p.shop[i];
     if (!heroId) continue;
+    if (E.purchaseBlockReason(p.units, heroId, p.banned)) continue;
     if (E.HEROES[heroId].cost <= p.gold) return i;
   }
   return -1;
@@ -958,6 +1109,13 @@ function handleMessage(peer, msg) {
     return;
   }
   if (t === 'ping') return;
+
+  // 第 5 回合前的禁用阶段：血量多者先禁 1 人，血量少者再禁 1 人
+  if (t === 'banTeacher') {
+    if (room.phase !== 'ban') return;
+    if (player.bot) return;
+    return onBanTeacher(room, player, peer, msg);
+  }
 
   if (room.phase !== 'prep' && room.phase !== 'battle') return;
   if (player.bot) return;
@@ -1087,6 +1245,9 @@ function onBuy(room, player, peer, msg) {
   if (!heroId) return reject(peer, '这个位置已经买过了');
   const hero = E.HEROES[heroId];
   if (!hero) return reject(peer, '未知老师');
+  const block = E.purchaseBlockReason(player.units, heroId, player.banned);
+  if (block === 'banned') return reject(peer, '这位老师已被对手禁用，无法购买');
+  if (block === 'exclusive') return reject(peer, '王俊成和丁峰同时只能拥有一个');
   if (player.gold < hero.cost) return reject(peer, '金币不足');
   const res = E.acquireUnit(player.units, heroId, player.level, newUid(), E.needCopies(room.mode));
   if (!res.ok) return reject(peer, res.reason || '无法购买');

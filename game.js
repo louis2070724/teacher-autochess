@@ -19,7 +19,7 @@
     [1, '晕', ''], [2, '默', 'b2'], [4, '弱', 'b4'], [8, '慢', 'b8'], [16, '快', 'b16'], [32, '盾', 'b32']
   ];
   const SCREEN_IDS = ['home', 'lobby', 'game'];
-  const MODAL_IDS = ['helpModal', 'heroModal', 'equipModal', 'tutorialModal'];
+  const MODAL_IDS = ['helpModal', 'heroModal', 'equipModal', 'tutorialModal', 'banModal'];
 
   // ---------- 运行状态 ----------
   let ws = null;
@@ -850,7 +850,7 @@
       setGameoverButtonIdle();
     }
     // 准备阶段：结束战斗层；战斗阶段若来自重连则等待 battle 消息
-    if (msg.phase === 'prep') {
+    if (msg.phase === 'prep' || msg.phase === 'ban') {
       clearBattle();
     } else if (msg.phase === 'battle') {
       if (battle && battle.round !== msg.round) clearBattle();
@@ -864,7 +864,7 @@
     const seenBefore = equipSeenKey;
     const ekey = equipOfferKey(msg.roomCode, msg.you);
     hideModals();
-    if (ekey && (equipWasOpen || ekey !== seenBefore)) {
+    if (ekey && msg.phase !== 'ban' && (equipWasOpen || ekey !== seenBefore)) {
       if ($('equipModal')) $('equipModal').classList.remove('hidden');
     }
     equipSeenKey = ekey;
@@ -1039,6 +1039,7 @@
     renderBench();
     renderShop();
     renderEquipment();
+    renderBan();
     renderDetail();
     renderStats();
     updateSelectHint();
@@ -1090,6 +1091,11 @@
     $('oppHpNum').textContent = oppP ? String(Math.max(0, Math.round(oppHp))) : '--';
     $('roundNum').textContent = (battle && battle.round) || gameState.round || 1;
     if ($('modeTag')) $('modeTag').textContent = modeNameOf(gameState);
+    if ($('banSummary')) {
+      const banned = gameState.you && gameState.you.banned ? gameState.you.banned : [];
+      const names = banned.map((id) => { const h = E.getHero(id); return h ? h.name : ''; }).filter(Boolean);
+      $('banSummary').textContent = names.length ? '本局禁用：' + names.join('、') : '';
+    }
   }
 
   function heroMatchesTrait(hero, tr) {
@@ -1347,10 +1353,12 @@
     const hero = E.getHero(heroId);
     if (!hero) return '';
     const color = heroColor(heroId);
-    const canAfford = you.gold >= hero.cost;
-    const up = E.wouldUpgrade(you.units, heroId, you.level, E.needCopies(gameState.mode));
+    const block = E.purchaseBlockReason(you.units, heroId, you.banned);
+    const blockText = block === 'banned' ? '对方已禁' : (block === 'exclusive' ? '校长互斥' : '');
+    const canAfford = you.gold >= hero.cost && !block;
+    const up = !block && E.wouldUpgrade(you.units, heroId, you.level, E.needCopies(gameState.mode));
     const costCls = costClass(hero.cost);
-    const cls = 'shop-card' + costCls + (canAfford ? '' : ' cant') + (interactive ? '' : ' cant');
+    const cls = 'shop-card' + costCls + (canAfford ? '' : ' cant') + (interactive ? '' : ' cant') + (block ? ' banned' : '');
     const skillDesc = E.skillText(hero, 1);
     const meta = hero.subject + ' · ' + (hero.classes || []).map((c) => c + '班').join(' / ');
     const roles = [];
@@ -1359,8 +1367,8 @@
     if (hero.director) roles.push('年级主任');
     if (hero.principal) roles.push('校长 · 自动加入人数最多班级');
     if (hero.headTeacher) roles.push(hero.headTeacher + '班班主任');
-    return '<div class="' + cls + '" data-buy="' + idx + '" role="button" tabindex="0" style="--c:' + color + '" title="' + esc(hero.name + ' · ' + hero.skill.name + '：' + skillDesc) + '">' +
-      (up ? '<span class="up-badge">可升星</span>' : '') +
+    return '<div class="' + cls + '" data-buy="' + idx + '" role="button" tabindex="0" style="--c:' + color + '" title="' + esc(hero.name + ' · ' + hero.skill.name + '：' + skillDesc + (block ? ' · ' + (block === 'banned' ? '已被对手禁用，本局无法购买' : '与已拥有的另一位校长互斥，无法购买') : '')) + '">' +
+      (block ? '<span class="ban-badge">' + esc(blockText) + '</span>' : (up ? '<span class="up-badge">可升星</span>' : '')) +
       '<div class="sc-head">' +
         '<span class="ava" style="--c:' + color + '">' + esc(hero.avatar) + '</span>' +
         '<div class="sc-main">' +
@@ -1483,11 +1491,56 @@
     if (cnt) cnt.textContent = books.length + ' 件未穿戴 / 共 ' + owned + ' 件';
     const openBtn = $('equipOpenBtn');
     if (openBtn) {
-      const canPick = !!(sel && !sel.picked);
+      const canPick = gameState.phase !== 'ban' && !!(sel && !sel.picked);
       openBtn.disabled = !canPick;
       openBtn.classList.toggle('primary', canPick);
       openBtn.title = canPick ? '打开本轮的免费装备选择' : '每 3 轮出现一次装备选择机会';
     }
+  }
+
+  function banCardHtml(heroId, picked, locked) {
+    const hero = E.getHero(heroId);
+    if (!hero) return '';
+    const color = heroColor(heroId);
+    const cls = 'hero-card ban-card' + costClass(hero.cost) + (picked ? ' chosen' : '');
+    return '<button type="button" class="' + cls + '" data-action="banTeacher" data-ban-hero="' + esc(heroId) + '" style="--c:' + color + '"' + (locked ? ' disabled' : '') + '>' +
+      '<div class="hc-top">' +
+        '<span class="ava" style="--c:' + color + '">' + esc(hero.avatar) + '</span>' +
+        '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">' +
+          '<div class="hc-name">' + esc(hero.name) + '<span class="cost-badge">' + hero.cost + '费</span></div>' +
+          '<div class="hc-tags">' + heroTagsHtml(hero) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="hc-skill"><b>' + esc(hero.skill.name) + '</b> · ' + esc(hero.tagline) + '</div>' +
+      (picked ? '<span class="ban-chosen">已禁用</span>' : '') +
+    '</button>';
+  }
+
+  function renderBan() {
+    const modal = $('banModal');
+    if (!modal) return;
+    if (!gameState || gameState.phase !== 'ban' || !gameState.bp) {
+      modal.classList.add('hidden');
+      return;
+    }
+    modal.classList.remove('hidden');
+    const bp = gameState.bp;
+    const myPicks = (gameState.you && gameState.you.banPicks) || [];
+    const allPicks = bp.picks || [];
+    const isFirst = gameState.youSlot === bp.order[0];
+    const locked = !bp.yourTurn || !!bp.youPicked;
+    const turnText = bp.yourTurn
+      ? (isFirst ? '轮到你先手禁用 1 名老师（血量较高）' : '轮到你后手禁用 1 名老师')
+      : (bp.youPicked ? '你已禁用，等待对手选择' : '等待对手先手禁用');
+    $('banStepLabel').textContent = '第 5 回合 · 第 ' + bp.step + ' / 2 次禁用 · ' + turnText;
+    const allNames = allPicks.map((id) => { const h = E.getHero(id); return '<span class="ban-pick-chip">' + esc(h ? h.name : id) + '</span>'; }).join('');
+    $('banPicks').innerHTML = '本局已禁用：' + (allNames || '<span class="muted">尚无</span>') +
+      (myPicks.length ? ' <span class="muted">· 你已禁用</span>' : '');
+    const candidates = bp.candidates || [];
+    $('banGrid').innerHTML = candidates.length
+      ? candidates.map((id) => banCardHtml(id, false, locked)).join('')
+      : '<p class="muted">没有可以禁用的老师</p>';
+    tickClock();
   }
 
   function unitBookControlsHtml(u) {
@@ -1573,7 +1626,7 @@
     panel.innerHTML = '<div class="detail-empty">' +
       '<p>点击己方老师可查看技能、星级与当前战力，并进入选中状态。</p>' +
       '<p>准备阶段选中后点击空格/备战席即可上阵或换位；战斗中也可点击己方老师出售，商店仍可买卡。</p>' +
-      '<p class="detail-tip">' + esc(E.getMode(gameState.mode).name) + '：同名同星 ×' + E.needCopies(gameState.mode) + ' 自动升星；张蝶、陈孟伟 4 费，学科组长 3 费，班主任 2 费，校长王俊成 5 费。每 3 轮免费选择 1 件装备，点己方老师即可穿戴，每位老师最多穿戴 2 件。</p>' +
+      '<p class="detail-tip">' + esc(E.getMode(gameState.mode).name) + '：同名同星 ×' + E.needCopies(gameState.mode) + ' 自动升星；张蝶、陈孟伟 4 费，学科组长 3 费，班主任 2 费，校长王俊成、丁峰 5 费；王俊成和丁峰互斥，同一玩家只能拥有其中一位。第 5 回合开始前血量多的一方先禁 1 名、血量少的一方再禁 1 名，双方已经上场的老师不能被禁；被禁用的老师本局双方刷到都无法购买。每 3 轮免费选择 1 件装备，点己方老师即可穿戴，每位老师最多穿戴 2 件。</p>' +
     '</div>';
   }
 
@@ -1581,6 +1634,12 @@
     const el = $('selectHint');
     if (!el) return;
     if (!gameState) { el.textContent = ''; return; }
+    if (gameState.phase === 'ban') {
+      el.textContent = gameState.bp && gameState.bp.yourTurn
+        ? '第 5 回合禁用阶段：请在弹窗中禁用 1 名老师'
+        : '第 5 回合禁用阶段：等待对手禁用';
+      return;
+    }
     if (selectedUid) {
       const u = E.findUnit(gameState.you.units, selectedUid);
       const hero = u && E.getHero(u.heroId);
@@ -1610,7 +1669,17 @@
       phase.textContent = remainSim <= 0.05 ? '结算中…' : '自动战斗';
       return;
     }
-    if (gameState.phase === 'prep') {
+    if (gameState.phase === 'ban') {
+      const now = Date.now() + serverOffset;
+      const remain = Math.max(0, (gameState.deadline || 0) - now);
+      const total = Math.max(1, (gameState.prepMs || 20000) / (gameState.speed || 1));
+      const secs = Math.ceil(remain / 1000);
+      fill.style.width = clamp((remain / total) * 100, 0, 100) + '%';
+      text.textContent = secs + 's';
+      const step = gameState.bp ? gameState.bp.step : 1;
+      phase.textContent = '禁用阶段 ' + step + '/2';
+      if ($('banTimer')) $('banTimer').textContent = secs + ' 秒';
+    } else if (gameState.phase === 'prep') {
       const now = Date.now() + serverOffset;
       const remain = Math.max(0, (gameState.deadline || 0) - now);
       const total = Math.max(1, (gameState.prepMs || 1) / (gameState.speed || 1));
@@ -1752,6 +1821,9 @@
     if (!heroId) { toast('这个位置已经买过了'); return; }
     const hero = E.getHero(heroId);
     if (!hero) return;
+    const block = E.purchaseBlockReason(you.units, heroId, you.banned);
+    if (block === 'banned') { toast('这位老师已被对手禁用，本局无法购买', 'error'); return; }
+    if (block === 'exclusive') { toast('王俊成和丁峰互斥，同一玩家只能拥有其中一位', 'error'); return; }
     if (you.gold < hero.cost) { toast('金币不足', 'error'); return; }
     send({ type: 'buy', slotIndex: idx });
   }
@@ -2487,6 +2559,11 @@
       icon: '🎁',
       title: '第四步 · 免费选择装备',
       text: '每 3 轮会自动弹出装备选择：3 件固定装备 + 1 件特殊装备，全部免费，选择 1 件即可。每轮选择第一次刷新免费，之后每次刷新花 2 金币；特殊装备包括「某学科全能高手」（保留自身学科，同时视为该学科老师）和「某班级勤劳代课」（保留自身班级，同时兼任该班）。关闭窗口后点击己方老师，在右侧详情面板点「穿戴」；每位老师最多穿戴 2 件装备。'
+    },
+    {
+      icon: '🚫',
+      title: '第五步 · 第 5 回合禁用',
+      text: '第 5 回合开始前，血量多的一方先禁用 1 名老师，随后血量少的一方再禁用 1 名（共 2 名，血量相同则 1 号位先；每步 20 秒，超时自动随机禁用）。不能禁用双方已经上场的老师；被禁用的老师本局双方在商店刷到都无法购买。王俊成和丁峰两位 5 费校长互斥：同一玩家只能拥有其中一位，拥有后不能再购买另一位。'
     }
   ];
 
@@ -2562,6 +2639,7 @@
       case 'skipBattle': skipBattleLocal(); break;
       case 'rematch': doRematch(); break;
       case 'setMode': setHomeMode(el && el.dataset ? el.dataset.mode : 'normal'); break;
+      case 'banTeacher': doBanTeacher(el && el.dataset ? el.dataset.banHero : ''); break;
       case 'openEquip': doOpenEquip(); break;
       case 'closeEquip':
         if ($('equipModal')) $('equipModal').classList.add('hidden');
@@ -2601,6 +2679,7 @@
   }
   function doOpenEquip() {
     if (!gameState) return;
+    if (gameState.phase === 'ban') { toast('请先完成第 5 回合的禁用阶段'); return; }
     const you = gameState.you;
     if (!you.equipSelect || you.equipSelect.picked) {
       toast('当前没有待选择的装备；每 3 轮会出现一次免费装备选择。');
@@ -2608,6 +2687,14 @@
     }
     $('equipModal').classList.remove('hidden');
     renderEquipment();
+  }
+  function doBanTeacher(heroId) {
+    if (!gameState || gameState.phase !== 'ban' || !gameState.bp) return;
+    if (!gameState.bp.yourTurn) { toast('还没轮到你禁用'); return; }
+    if (gameState.bp.youPicked) { toast('你本轮已经禁用过一位老师了'); return; }
+    if (!E.getHero(heroId)) return;
+    if ((gameState.bp.candidates || []).indexOf(heroId) < 0) { toast('这位老师当前无法禁用', 'error'); return; }
+    send({ type: 'banTeacher', heroId: heroId });
   }
   function doPickEquipment(bookId) {
     if (!canTradeNow()) return;
@@ -2712,6 +2799,8 @@
 
   function onKeydown(e) {
     if (e.key === 'Escape') {
+      const banModal = $('banModal');
+      if (banModal && !banModal.classList.contains('hidden')) return;
       hideModals();
       if (currentScreen === 'game' && selectedUid) clearSelection();
       return;
